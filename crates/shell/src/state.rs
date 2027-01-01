@@ -77,6 +77,8 @@ pub enum Menu {
     App(String),
     /// An app with an icon for each window, and this one.
     One(String, isize),
+    /// The question before all programs of an app are ended, when there are several.
+    EndApp(String),
     StartApp(String),
     StartFolder(u32),
     /// The letters all apps begin with.
@@ -1232,6 +1234,17 @@ impl State {
         pids.sort_unstable();
         pids.dedup();
         pids
+    }
+    /// The files of the programs behind the windows of an app, each once. More than one can also mean that a window was taken
+    /// for one of another app.
+    pub fn files(&self, id: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = vec![];
+        for w in self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)) {
+            if !out.iter().any(|e| e.eq_ignore_ascii_case(&w.exe)) {
+                out.push(&w.exe);
+            }
+        }
+        out
     }
     /// The window that a button stands for, if each has its own.
     pub fn one(&self, t: &Task) -> Option<&os::wins::Win> {
