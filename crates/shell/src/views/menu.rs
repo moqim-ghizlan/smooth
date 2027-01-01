@@ -95,7 +95,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(None);
                 // Explorer is also the desktop.
                 if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
-                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone(), None)));
+                    // Somebody may have only one of them in mind.
+                    let several = st.files(id).len() > 1;
+                    v.push(bad(g::STOP, tr("End task"), if several { Act::Open(What::Menu(Menu::EndApp(id.clone()))) } else { Act::EndTask(id.clone(), None) }));
                 }
                 // Last, where Windows has it.
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
@@ -105,8 +107,8 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::One(id, window) => {
             let mut v = items(st, ctx, &Menu::App(id.clone()));
             for i in v.iter_mut().flatten() {
-                if let Act::EndTask(_, only) = &mut i.act {
-                    *only = Some(*window);
+                if matches!(i.act, Act::EndTask(..) | Act::Open(What::Menu(Menu::EndApp(_)))) {
+                    i.act = Act::EndTask(id.clone(), Some(*window));
                 }
             }
             if st.windows_on(id, ctx.monitor).len() > 1 {
@@ -163,6 +165,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::End(p) => {
             let lost = says(NOTE, tr("What is not saved in it is lost").into());
             vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
+        Menu::EndApp(id) => {
+            let mut v: Vec<_> = st.files(id).into_iter().map(|exe| says(QUESTION, tr("End {}?").replace("{}", &st.app_name(exe)))).collect();
+            v.extend([says(NOTE, tr("What is not saved in it is lost").into()), None, bad(g::STOP, tr("End task"), Act::EndTask(id.clone(), None)), i(g::CLOSE, tr("Cancel"), Act::None)]);
+            v
         }
         Menu::File(path) => {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
@@ -512,6 +519,23 @@ mod tests {
         assert_eq!(ends(Menu::App("a".into())), [100, 200]);
         assert_eq!((ends(Menu::One("a".into(), 10)), ends(Menu::One("a".into(), 11))), (vec![100], vec![200]));
         assert!(ends(Menu::One("a".into(), 13)).is_empty(), "one that is gone takes no other along");
+    }
+    #[test]
+    fn several_programs_under_one_icon_are_named_before_they_end() {
+        let mut st = crate::ui::tests::state();
+        for (hwnd, pid, exe) in [(10, 100, r"C:\Chat\Chat.exe"), (11, 101, r"c:\chat\chat.exe"), (12, 200, r"C:\Orca\Orca.exe")] {
+            st.wins.push(smooth_platform::wins::Win { hwnd, title: "x".into(), aumid: "a".into(), exe: exe.into(), pid, minimized: false, monitor: 1 });
+            st.owner.insert(hwnd, "a".into());
+        }
+        let all = |st: &State, m| items(st, crate::ui::tests::screen(1080.0), &m).into_iter().flatten().map(|i| (i.label, i.act)).collect::<Vec<_>>();
+        let end = |st: &State, m| all(st, m).into_iter().find(|i| i.0 == "End task").map(|i| i.1).expect("a way to end it");
+        assert!(matches!(end(&st, Menu::App("a".into())), Act::Open(What::Menu(Menu::EndApp(id))) if id == "a"));
+        let asked = all(&st, Menu::EndApp("a".into()));
+        assert_eq!(asked[..2].iter().map(|i| i.0.as_str()).collect::<Vec<_>>(), ["End Chat?", "End Orca?"]);
+        assert!(matches!(end(&st, Menu::EndApp("a".into())), Act::EndTask(_, None)));
+        assert!(matches!(end(&st, Menu::One("a".into(), 12)), Act::EndTask(_, Some(12))), "the icon of one window means that window");
+        st.owner.insert(12, "b".into());
+        assert!(matches!(end(&st, Menu::App("a".into())), Act::EndTask(_, None)), "one program in two windows needs no question");
     }
     #[test]
     fn the_typeface_in_use_comes_first_and_only_once() {
