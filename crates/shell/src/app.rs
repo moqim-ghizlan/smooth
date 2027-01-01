@@ -91,6 +91,8 @@ fn clicked() -> bool {
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// Take everything over again after sleep.
+    Renew,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -198,6 +200,8 @@ struct TrayMenu {
 const PAINT_AGAIN: u32 = 8;
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How long Windows has the computer to itself after it woke up, in milliseconds.
+const RENEW: u64 = 5000;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How long the pill of an upright bar lies there for what has just begun.
@@ -393,6 +397,8 @@ pub struct App {
     explorer: isize,
     rooms: taskbar::Rooms,
     visible: bool,
+    /// Everything was given back to Windows for the time of the sleep.
+    asleep: bool,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
     /// The player whose sound moves the bars.
@@ -598,6 +604,7 @@ impl App {
             explorer: taskbar::main_bar(),
             rooms: taskbar::Rooms::now(),
             visible: true,
+            asleep: false,
             looks: 0,
             listening: None,
             mixing: false,
@@ -1253,6 +1260,14 @@ impl App {
                 self.look_around();
             }
             Tick::Display => self.rebuild(),
+            Tick::Renew => {
+                self.asleep = false;
+                // As after a display that could not be drawn on: the taskbar goes only once there is a bar to take its place.
+                self.failed = GIVE_BACK;
+                self.start_over();
+                // The screens may still be waking up.
+                self.after(Tick::Display, 2000);
+            }
             // Not while Explorer still has a screen to go.
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
@@ -1371,7 +1386,22 @@ impl App {
                 }
             }
             Ev::Plugged => self.after(Tick::Drives, 500),
+            // Each of our windows hears this.
+            Ev::Suspend => {
+                self.cancel(Tick::Renew);
+                if !self.asleep && !self.run.trial && !util::session::modern_standby() {
+                    self.asleep = true;
+                    self.put_away();
+                    self.screens.clear();
+                    self.take_over();
+                    // Windows waits two seconds for all programs together.
+                    taskbar::finish(Duration::from_secs(1));
+                }
+            }
             Ev::Resumed => {
+                if self.asleep {
+                    self.later(Tick::Renew, RENEW);
+                }
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -1388,6 +1418,10 @@ impl App {
                 self.look_at_keyboard();
                 self.dirty |= topic::CLOCK;
                 if on {
+                    // In case nobody said that the sleep is over.
+                    if self.asleep && !self.waiting(Tick::Renew) {
+                        self.after(Tick::Renew, RENEW);
+                    }
                     self.after(Tick::Display, 1500);
                     self.after(Tick::Look, 0);
                     self.schedule_icon_retry();
@@ -2277,6 +2311,9 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
+        if self.asleep {
+            return;
+        }
         let same = {
             let now = self.monitors();
             now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
@@ -2304,14 +2341,10 @@ impl App {
         self.after(Tick::Display, 2000);
     }
     pub fn start_over(&mut self) {
-        self.end_peek();
-        (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
-        self.st.keys = None;
-        self.grab = crate::input::Grab::None;
-        self.st.pin_drag = None;
-        self.st.start_folder = None;
-        self.cancel(Tick::StartGroup);
-        self.st.tray_drag = None;
+        if self.asleep {
+            return;
+        }
+        self.put_away();
         self.gfx.recover();
         if self.build().is_ok() {
             if self.failed >= GIVE_BACK {
@@ -2332,6 +2365,17 @@ impl App {
         }
         self.wallpaper();
         self.look_around();
+    }
+    /// Forget what is open and under way on the screens.
+    fn put_away(&mut self) {
+        self.end_peek();
+        (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
+        self.st.keys = None;
+        self.grab = crate::input::Grab::None;
+        self.st.pin_drag = None;
+        self.st.start_folder = None;
+        self.cancel(Tick::StartGroup);
+        self.st.tray_drag = None;
     }
 
     /// The words that go with what is playing, as far as they are known. Who skips through a list wants none of them, so
@@ -2435,6 +2479,9 @@ impl App {
         }
     }
     fn take_keys(&self) {
+        if self.asleep {
+            return keys::stop();
+        }
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game;
         let win_only = !self.run.trial && self.game && g.win_key;
@@ -2463,7 +2510,7 @@ impl App {
         self.take_keys();
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
-        if on && g.replace_taskbar {
+        if on && g.replace_taskbar && !self.asleep {
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
