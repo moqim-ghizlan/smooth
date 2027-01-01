@@ -278,7 +278,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<Option<stats::Ask>>,
-    pub clips: Sender<()>,
+    pub clips: Sender<Vec<String>>,
     pub loader: Loader,
 }
 impl Services {
@@ -1331,7 +1331,7 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                    let _ = self.to.clips.send(self.st.cfg.feeds.not_from.clone());
                 }
             }
             Ev::Settings(what) => {

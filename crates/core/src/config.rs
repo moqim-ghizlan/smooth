@@ -1050,6 +1050,9 @@ pub struct Feeds {
     pub clipboard: bool,
     /// Leave out what looks like a key, a token or a private key.
     pub skip_secrets: bool,
+    /// Files of programs whose copies are never looked at. Some only make what was copied when somebody asks for it, and
+    /// are in trouble when that happens at once.
+    pub not_from: Vec<String>,
     /// Days after which it is forgotten, except for what is kept; 0 for never.
     pub forget_days: u32,
     /// How many texts and files are remembered; pictures are fewer, see `Stash::pictures`.
@@ -1308,9 +1311,16 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![] }
     }
 }
+impl Feeds {
+    /// Whether what this program copies is left alone. `program` is its path.
+    pub fn leaves_alone(not_from: &[String], program: &str) -> bool {
+        let name = program.rsplit('\\').next().unwrap_or_default();
+        !name.is_empty() && not_from.iter().any(|n| n.trim().eq_ignore_ascii_case(name))
+    }
+}
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, not_from: vec!["illustrator.exe".into()], forget_days: 0, remember: Stash::OTHERS }
     }
 }
 
@@ -1971,6 +1981,15 @@ mod tests {
         }
         assert!(Engine::KNOWN.iter().all(|k| site(k.2).is_some()));
         assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
+    }
+    #[test]
+    fn copies_of_some_programs_are_left_alone() {
+        let list = Config::parse("[feeds]\nclipboard = true").feeds.not_from;
+        let skips = |p: &str| Feeds::leaves_alone(&list, p);
+        assert!(skips(r"C:\Adobe\Illustrator.exe") && skips("ILLUSTRATOR.EXE"), "a file from before has the list too");
+        assert!(!skips(r"C:\Illustrator.exe\notepad.exe") && !skips(r"C:\my illustrator.exe") && !skips(""));
+        let own = Config::parse("[feeds]\nnot_from = ['Draw.exe', '']").feeds.not_from;
+        assert!(Feeds::leaves_alone(&own, r"D:\draw.exe") && !Feeds::leaves_alone(&own, r"D:\Illustrator.exe") && !Feeds::leaves_alone(&own, ""));
     }
     #[test]
     fn values_are_clamped() {
