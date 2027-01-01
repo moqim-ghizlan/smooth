@@ -278,6 +278,9 @@ goes, and a screenshot that nobody took flies back into the pill.
    the taskbar is given back, then the program ends and the guard does its part (`panicked` in `shell/main.rs`).
 5. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again. It is told to hide itself only if it does not already:
    being told makes Explorer arrange its taskbars anew, and it may show one of them again over that.
+6. Before the computer sleeps, the bar, the keys and the notification area go, and the taskbar comes back, as if Smooth had been closed. Five
+   seconds after it woke up all of it is taken over again. Some computers woke up to a black screen otherwise; nobody knows yet why. Not in
+   Modern Standby, where a computer sleeps whenever its screens are off.
 
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
