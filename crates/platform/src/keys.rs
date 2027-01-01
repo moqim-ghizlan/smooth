@@ -479,12 +479,18 @@ pub fn shortcut(with: &[VIRTUAL_KEY], key: VIRTUAL_KEY) -> bool {
     if held(&[VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU]) {
         return false;
     }
-    // All at once, so that no key can stay down, whatever happens to us in between.
+    strike(with, key, send)
+}
+fn send(s: &[(VIRTUAL_KEY, bool)]) -> usize {
+    unsafe { SendInput(&s.iter().map(|(k, up)| press(*k, *up)).collect::<Vec<_>>(), size_of::<INPUT>() as i32) as usize }
+}
+/// Press a shortcut all at once, so that no key can stay down, whatever happens to us in between. `send` says how many of
+/// the strokes were taken. If that is only a part of them, what is still down is let go of.
+fn strike(with: &[VIRTUAL_KEY], key: VIRTUAL_KEY, mut send: impl FnMut(&[(VIRTUAL_KEY, bool)]) -> usize) -> bool {
     let all = strokes(with, key);
-    let send = |s: &[(VIRTUAL_KEY, bool)]| unsafe { SendInput(&s.iter().map(|(k, up)| press(*k, *up)).collect::<Vec<_>>(), size_of::<INPUT>() as i32) } as usize;
     let sent = send(&all);
     if (1..all.len()).contains(&sent) {
-        send(&all[with.len() + 1..]);
+        send(&all[sent.max(with.len() + 1)..]);
     }
     sent == all.len()
 }
@@ -493,13 +499,11 @@ fn held(keys: &[VIRTUAL_KEY]) -> bool {
 }
 /// Press Ctrl+Esc for the user. False if Windows did not take it.
 pub(crate) fn ctrl_esc() -> bool {
-    unsafe { SendInput(&[press(VK_CONTROL, false), press(VK_ESCAPE, false), press(VK_ESCAPE, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32) == 4 }
+    strike(&[VK_CONTROL], VK_ESCAPE, send)
 }
 /// Press Ctrl+V for the user.
 pub fn paste() {
-    unsafe {
-        SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
-    }
+    strike(&[VK_CONTROL], VK_V, send);
 }
 /// The right to come to the front a moment later, when a program that runs as administrator may be there: Windows takes no
 /// input from us then. It lets whoever's hotkey is pressed come forward, so one is pressed that is on no keyboard.
@@ -688,6 +692,29 @@ mod tests {
     const ALT: u16 = VK_LMENU.0;
     const TAB: u16 = VK_TAB.0;
 
+    #[test]
+    fn no_key_stays_down_when_windows_takes_only_a_part() {
+        for with in [&[VK_CONTROL][..], &[VK_LWIN, VK_CONTROL]] {
+            let whole = strokes(with, VK_V).len();
+            for taken in 0..=whole {
+                let (mut down, mut calls) = (vec![], 0);
+                let done = strike(with, VK_V, |s| {
+                    calls += 1;
+                    let n = if calls == 1 { taken } else { s.len() };
+                    for (k, up) in &s[..n] {
+                        if *up {
+                            down.retain(|d| d != k);
+                        } else {
+                            down.push(*k);
+                        }
+                    }
+                    n
+                });
+                assert!(down.is_empty(), "{taken} of {whole}: {down:?}");
+                assert_eq!(done, taken == whole);
+            }
+        }
+    }
     #[test]
     fn volume_keys_with_another_one_are_left_to_whoever_wants_them() {
         const UP: u16 = VK_VOLUME_UP.0;
