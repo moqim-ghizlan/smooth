@@ -491,8 +491,8 @@ next, so every way it can go wrong is a test without a single program. `shell/ru
 - What it writes goes to a file in `runs`, which is read while somebody looks at it, once a second and only the end. A pipe would end with us, and the server with the pipe.
   These files cannot be sealed, since the server writes them itself.
 - Stopping is Ctrl+C, and if that does nothing Ctrl+Break. A program belongs to one console at a time, and a signal goes to everybody in it, so a short-lived
-  `smooth.exe --interrupt` goes into that console and not the bar. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
-  Browsers, editors and a few others that have one process for all their windows are left out as soon as they have one (`steps::shares_process`): a server or `code .` has opened it for
+  `smooth.exe --interrupt` goes into that console and not the bar, and waits there until it has heard the signal itself. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
+  Browsers, editors and a few others that have one process for all their windows are left out as soon as they have one that can be seen (`steps::shares_process`): a server or `code .` has opened it for
   somebody, who has other things in it by now. Any other program with a window ends, as one that is being developed should.
 - Apps and browsers never are in a job. They are known by their window: exactly one new window of that app, soon after it was asked for. With two nobody
   can say which is ours, and then none is. Such a window is closed like with its cross, and may ask whether to save.

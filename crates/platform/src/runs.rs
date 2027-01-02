@@ -14,6 +14,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
@@ -23,12 +24,14 @@ use windows::Win32::System::Console::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
+use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SW_SHOWNOACTIVATE};
 
 /// A server that is still there after this has started.
 const SETTLED: Duration = Duration::from_secs(1);
 /// How long a program has to end after Ctrl+C, and then after the stronger Ctrl+Break, which some take for the first time.
 const PATIENCE: [(&str, Duration); 2] = [("c", Duration::from_millis(3000)), ("break", Duration::from_millis(2500))];
+/// How long Ctrl+C may take to come back to whoever has pressed it.
+const HEARS: Duration = Duration::from_millis(300);
 /// So much of the end of what was written is read.
 const TAIL: u64 = 64 << 10;
 /// More than a job has in it.
@@ -216,8 +219,8 @@ impl Run {
         }
         // At the end, as they are the last to wait for.
         all.sort_by_key(|p| shared.contains(p));
-        // One without a window is at work for the program, as in tests.
-        let seen: HashSet<u32> = wins::all().into_iter().map(wins::pid).filter(|p| shared.contains(p)).collect();
+        // One without a window that can be seen is at work for the program, as in tests. A minimised one counts as seen.
+        let seen: HashSet<u32> = wins::all().into_iter().filter(|h| unsafe { IsWindowVisible(*h) }.as_bool()).map(wins::pid).filter(|p| shared.contains(p)).collect();
         if seen.is_empty() {
             return all;
         }
@@ -382,9 +385,14 @@ fn comes_from(mut pid: u32, from: &HashSet<u32>, parents: &HashMap<u32, u32>) ->
 
 /// `smooth --interrupt c|break <number>…`: press Ctrl+C in the windows for text of these programs, seen or not.
 pub fn press(args: &[String]) {
+    static HEARD: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
     unsafe extern "system" fn ours(_: u32) -> BOOL {
+        *HEARD.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        HEARD.1.notify_all();
         BOOL(1)
     }
+    // Whoever started us may not want to hear it, and that would be handed on to us.
+    let _ = unsafe { SetConsoleCtrlHandler(None, false) };
     let how = if args.first().is_some_and(|a| a == "break") { CTRL_BREAK_EVENT } else { CTRL_C_EVENT };
     let mut told = HashSet::new();
     for pid in args.iter().skip(1).filter_map(|p| p.parse::<u32>().ok()) {
@@ -402,7 +410,13 @@ pub fn press(args: &[String]) {
             let n = GetConsoleProcessList(&mut all) as usize;
             told.extend(all.iter().take(n));
             told.insert(pid);
-            let _ = GenerateConsoleCtrlEvent(how, 0);
+            *HEARD.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
+            if GenerateConsoleCtrlEvent(how, 0).is_ok() {
+                // It comes to us as well, on a thread of its own. Leaving takes our handler away, and without that it would end us
+                // before the others are told.
+                let heard = HEARD.0.lock().unwrap_or_else(|e| e.into_inner());
+                drop(HEARD.1.wait_timeout_while(heard, HEARS, |h| !*h));
+            }
             let _ = FreeConsole();
         }
     }
