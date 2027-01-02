@@ -6,8 +6,10 @@
 mod access;
 pub mod commands;
 mod fault;
+pub mod find;
 mod models;
 mod stream;
+pub mod tidy;
 pub mod tools;
 pub mod veil;
 mod write;

@@ -2,7 +2,8 @@
 
 const UNFINISHED: [&str; 7] = [".crdownload", ".part", ".partial", ".opdownload", ".download", ".!ut", ".!qb"];
 
-fn unfinished(name: &str) -> bool {
+/// The name of a file that somebody is still writing.
+pub fn unfinished(name: &str) -> bool {
     let name = name.to_lowercase();
     // Word saves into `~WRD0001.tmp` and then gives it the name of the document. That is no download.
     UNFINISHED.iter().any(|e| name.ends_with(e)) || name.ends_with(".tmp") && !name.starts_with('~')

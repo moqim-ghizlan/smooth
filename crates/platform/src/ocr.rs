@@ -18,11 +18,18 @@ fn engine() -> Result<OcrEngine> {
 pub fn ready() -> bool {
     engine().is_ok()
 }
+/// The longest side of a picture it takes.
+pub fn most() -> u32 {
+    OcrEngine::MaxImageDimension().unwrap_or(2600)
+}
 /// A line of text for each line in the picture; none if there are no words in it. Takes a while.
 pub fn read(path: &str) -> Result<Vec<String>> {
-    let bytes = crate::vault::read(path)?;
+    words(&crate::vault::read(path)?)
+}
+/// The same for the bytes of a picture file.
+pub fn words(bytes: &[u8]) -> Result<Vec<String>> {
     let stream: IRandomAccessStream = unsafe {
-        let s = SHCreateMemStream(Some(&bytes)).ok_or(Error::from(E_OUTOFMEMORY))?;
+        let s = SHCreateMemStream(Some(bytes)).ok_or(Error::from(E_OUTOFMEMORY))?;
         CreateRandomAccessStreamOverStream(&s, BSOS_DEFAULT)?
     };
     let picture = BitmapDecoder::CreateAsync(&stream)?.join()?.GetSoftwareBitmapConvertedAsync(BitmapPixelFormat::Bgra8, BitmapAlphaMode::Premultiplied)?.join()?;
