@@ -72,6 +72,8 @@ fn given(path: &Path) -> Option<Workspace> {
     if let Some(list) = all.as_array_mut() {
         all = list.pop().filter(|_| list.is_empty())?;
     }
+    // Without a name it gets the one of the file.
+    all.as_object_mut()?.entry("name").or_insert_with(|| "".into());
     let mut w: Workspace = serde_json::from_value(all).ok()?;
     // Whoever wrote it cannot say yes to it.
     (w.id, w.accepted) = (0, String::new());
