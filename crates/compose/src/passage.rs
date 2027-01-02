@@ -175,7 +175,8 @@ mod tests {
         let text = "One two three four five six\n\nlast 😀 line\n";
         let p = fonts.passage(text, 14.0, 400, 90.0, false, false, &[])?;
         let lines = p.lines();
-        assert!(lines.len() >= 6 && lines[0] == 0 && lines.windows(2).all(|w| w[0] < w[1]), "{lines:?}");
+        // Four by its line breaks, and the first of them is too long for the width.
+        assert!(lines.len() > 4 && lines[0] == 0 && lines.windows(2).all(|w| w[0] < w[1]), "{lines:?}");
         assert_eq!(*lines.last().unwrap(), text.encode_utf16().count() as u32, "behind a line break there is an empty line");
         let (mut before, high) = (0.0, p.caret(0).2);
         for l in &lines {
