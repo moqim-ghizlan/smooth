@@ -367,7 +367,7 @@ pub fn claude_files(dir: &Path) -> Vec<(String, std::path::PathBuf)> {
 
 /// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
 pub fn forget(dir: &Path) {
-    for f in ["crash.txt", "update.json", "timer.json"].map(|f| dir.join(f)).into_iter().chain(claude_files(dir).into_iter().map(|f| f.1)) {
+    for f in ["crash.txt", "update.json", "timer.json", "later.json"].map(|f| dir.join(f)).into_iter().chain(claude_files(dir).into_iter().map(|f| f.1)) {
         let _ = std::fs::remove_file(f);
     }
     let _ = std::fs::remove_dir_all(dir.join("calendars"));
@@ -458,7 +458,7 @@ mod tests {
     fn forgets_only_what_is_not_the_users() {
         let dir = std::env::temp_dir().join(format!("smooth-forget-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("calendars")).unwrap();
-        for f in ["claude.json", "claude-work.json", "crash.txt", "update.json", "calendars/a.ics", "config.toml", "todos.json"] {
+        for f in ["claude.json", "claude-work.json", "crash.txt", "update.json", "later.json", "calendars/a.ics", "config.toml", "todos.json"] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         forget(&dir);
