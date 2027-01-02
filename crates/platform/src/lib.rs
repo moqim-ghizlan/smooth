@@ -10,6 +10,7 @@ pub mod badges;
 pub mod bookmarks;
 pub mod calendars;
 pub mod clipboard;
+pub mod clone;
 pub mod copilot;
 mod counters;
 pub mod desks;

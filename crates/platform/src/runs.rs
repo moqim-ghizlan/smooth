@@ -363,7 +363,7 @@ fn inside(job: &Owned, p: &Owned) -> bool {
     unsafe { IsProcessInJob(p.0, Some(job.0), &mut is) }.is_ok() && is.as_bool()
 }
 /// Who was started by whom.
-fn parents() -> HashMap<u32, u32> {
+pub(crate) fn parents() -> HashMap<u32, u32> {
     let mut out = HashMap::new();
     unsafe {
         let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map(Owned) else { return out };
@@ -500,6 +500,12 @@ pub fn holder(port: u16) -> Option<String> {
     let four = table::<MIB_TCPROW_OWNER_PID>(2).into_iter().find(|r| at(r.dwLocalPort)).map(|r| r.dwOwningPid);
     let pid = four.or_else(|| table::<MIB_TCP6ROW_OWNER_PID>(23).into_iter().find(|r| at(r.dwLocalPort)).map(|r| r.dwOwningPid))?;
     util::process_path(pid).map(|p| p.rsplit('\\').next().unwrap_or(&p).to_string())
+}
+/// Every port somebody listens at, and the number of the program.
+pub(crate) fn listeners() -> Vec<(u16, u32)> {
+    let four = table::<MIB_TCPROW_OWNER_PID>(2).into_iter().map(|r| (r.dwLocalPort, r.dwOwningPid));
+    let six = table::<MIB_TCP6ROW_OWNER_PID>(23).into_iter().map(|r| (r.dwLocalPort, r.dwOwningPid));
+    four.chain(six).map(|(port, pid)| (u16::from_be(port as u16), pid)).collect()
 }
 /// Those that listen, of one family of addresses. `T` has to be what Windows has for that family.
 fn table<T: Copy>(family: u32) -> Vec<T> {

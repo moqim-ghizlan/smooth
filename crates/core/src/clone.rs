@@ -287,7 +287,7 @@ pub fn already(was: &Workspace, i: &Item) -> bool {
     })
 }
 /// What is ticked, in its order, but no page before the server it is about.
-fn arranged<'a>(chosen: Vec<&'a Item>) -> Vec<&'a Item> {
+fn arranged(chosen: Vec<&Item>) -> Vec<&Item> {
     let mut out: Vec<&Item> = vec![];
     let mut late: Vec<&Item> = vec![];
     for (n, i) in chosen.iter().enumerate() {
