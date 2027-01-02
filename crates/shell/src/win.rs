@@ -96,6 +96,8 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
+    /// The pointer came into the window of a corner, or left it or clicked there.
+    Corner(isize, bool),
     /// Something dragged over a window, at a point of the desktop; `None` when it leaves.
     Drag(isize, crate::drop::Load, Option<(i32, i32)>),
     /// Let go there: files, or else pictures that are none yet, or else text.
@@ -150,6 +152,8 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
+    /// The corner that will say when the pointer leaves it.
+    static CORNER: Cell<isize> = const { Cell::new(0) };
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
     /// Tells us about the keyboard on the screen while we want it there.
     static PANE: RefCell<Option<(IFrameworkInputPane, u32)>> = const { RefCell::new(None) };
@@ -412,7 +416,37 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
+/// A corner only says that the pointer comes and goes. Nothing else of it reaches the rest of the program.
+unsafe extern "system" fn corner(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    let me = id(h);
+    match m {
+        WM_MOUSEMOVE => {
+            if CORNER.replace(me) != me {
+                let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                let _ = unsafe { TrackMouseEvent(&mut t) };
+                push(Ev::Corner(me, true));
+            }
+        }
+        // WM_MOUSELEAVE
+        0x02A3 => {
+            if CORNER.get() == me {
+                CORNER.set(0);
+            }
+            push(Ev::Corner(me, false));
+        }
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => push(Ev::Corner(me, false)),
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        // Windows has gestures of its own for a finger at the edge. Answered here, it does not come back as a mouse.
+        WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP if finger(w) => {}
+        WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
+        WM_SYSCOMMAND | WM_CLOSE => {}
+        _ => return unsafe { DefWindowProcW(h, m, w, l) },
+    }
+    LRESULT(0)
+}
+
 pub const CLASS: PCWSTR = w!("SmoothShell");
+const SPOT: PCWSTR = w!("SmoothShellCorner");
 const HOST: PCWSTR = w!("SmoothShellHost");
 /// GUID_ENERGY_SAVER_STATUS of winnt.h: off, on, or on and strict.
 const ENERGY_SAVER: GUID = GUID::from_u128(0x550e8400_e29b_41d4_a716_446655440000);
@@ -421,8 +455,8 @@ pub fn register() -> Result<()> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         IDS.set([RegisterWindowMessageW(w!("SHELLHOOK")), RegisterWindowMessageW(w!("TaskbarCreated")), call_message()]);
-        for name in [CLASS, HOST] {
-            let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
+        for (name, style, f) in [(CLASS, CS_DBLCLKS, proc as unsafe extern "system" fn(_, _, _, _) -> _), (HOST, CS_DBLCLKS, proc), (SPOT, Default::default(), corner)] {
+            let wc = WNDCLASSW { style, lpfnWndProc: Some(f), hInstance: hi.into(), lpszClassName: name, hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
             if RegisterClassW(&wc) == 0 {
                 return Err(Error::from_thread());
             }
@@ -576,6 +610,38 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         }
         Ok((id(show), id(input)))
     }
+}
+/// A window of a few pixels that only notices the pointer, hidden at first. Made like the one of `pair` that takes the clicks.
+pub struct Spot(isize);
+impl Spot {
+    pub fn new(x: i32, y: i32, w: i32, h: i32) -> Result<Spot> {
+        unsafe {
+            let hi = GetModuleHandleW(None)?;
+            let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+            let h = CreateWindowExW(style, SPOT, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
+            let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+            let on = BOOL(1);
+            use windows::Win32::Graphics::Dwm::*;
+            let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+            Ok(Spot(id(h)))
+        }
+    }
+    pub fn id(&self) -> isize {
+        self.0
+    }
+}
+impl Drop for Spot {
+    fn drop(&mut self) {
+        destroy(self.0);
+    }
+}
+/// The pointer is in no corner any more, whether or not Windows has said so. The next time it comes counts again.
+pub fn left_corner() {
+    CORNER.set(0);
+}
+/// Is a button of the mouse down right now, whoever has the mouse?
+pub fn buttons_held() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 fn takes_front(h: HWND) -> bool {
     unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 == 0 }

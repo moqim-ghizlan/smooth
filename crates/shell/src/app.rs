@@ -146,6 +146,10 @@ pub enum Tick {
     /// What was plugged in has had time to get its letter.
     Drives,
     Reveal,
+    /// The pointer has rested in a corner of the screen.
+    Corner,
+    /// Has it gone from there?
+    CornerLeft,
     /// A finger has rested long enough to mean the right button.
     Hold,
     /// Is the window on the pointer still wanted there?
@@ -398,9 +402,9 @@ pub struct App {
     /// The taskbar of Explorer that knows of us.
     explorer: isize,
     rooms: taskbar::Rooms,
-    visible: bool,
+    pub visible: bool,
     /// Everything was given back to Windows for the time of the sleep.
-    asleep: bool,
+    pub asleep: bool,
     /// Apps whose time for today is up, until that can be said.
     over: store::Over,
     /// How often the computer was measured since the numbers came into view.
@@ -449,6 +453,7 @@ pub struct App {
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
     pub taking: Option<crate::clips::Taking>,
+    pub corners: crate::corners::Corners,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// One of our own events that was just written down, to scroll to.
@@ -641,6 +646,7 @@ impl App {
             banner: Default::default(),
             sketch: None,
             taking: None,
+            corners: Default::default(),
             reveal: false,
             written: None,
             apps_at: None,
@@ -671,6 +677,7 @@ impl App {
         // take_over reserves space after asking Explorer to hide its bar. Reserving it
         // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
+        a.place_corners();
         // Everything else arrives while the bar is already there.
         a.banners();
         wins::watch(a.link.post(Msg::Windows));
@@ -1172,6 +1179,8 @@ impl App {
                     self.look_around();
                 }
             }
+            Tick::Corner => self.corner_due(),
+            Tick::CornerLeft => self.corner_left(),
             Tick::Hold => self.finger_held(),
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
@@ -1275,7 +1284,11 @@ impl App {
                 self.reserve();
                 self.look_around();
             }
-            Tick::Display => self.rebuild(),
+            Tick::Display => {
+                self.rebuild();
+                // Also on a screen without a bar.
+                self.place_corners();
+            }
             Tick::Renew => {
                 self.asleep = false;
                 // As after a display that could not be drawn on: the taskbar goes only once there is a bar to take its place.
@@ -1409,6 +1422,7 @@ impl App {
                     self.asleep = true;
                     self.put_away();
                     self.screens.clear();
+                    self.drop_corners();
                     self.take_over();
                     // Windows waits two seconds for all programs together.
                     taskbar::finish(Duration::from_secs(1));
@@ -1438,6 +1452,7 @@ impl App {
                     if self.asleep && !self.waiting(Tick::Renew) {
                         self.after(Tick::Renew, RENEW);
                     }
+                    self.corner_rests();
                     self.after(Tick::Display, 1500);
                     self.after(Tick::Look, 0);
                     self.schedule_icon_retry();
@@ -1507,6 +1522,7 @@ impl App {
             }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
+            Ev::Corner(h, came) => self.corner(h, came),
             Ev::Drop(h, load, at, files, pictures, text) => self.dropped(h, load, at, files, pictures, text),
             Ev::Drag(h, load, at) => self.dragged(h, load, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
@@ -2387,6 +2403,7 @@ impl App {
             }
         }
         self.wallpaper();
+        self.place_corners();
         self.look_around();
     }
     /// Forget what is open and under way on the screens.
@@ -2757,17 +2774,25 @@ impl App {
         let behind = wins::behind_desktop();
         let scaled = wins::scaled();
         self.reached.clear();
+        // What is in front on that screen decides, not only what has the keyboard.
+        let full = |id: isize, q: Rect, over: &dyn Fn(isize) -> bool| {
+            let top = in_sight(&self.st.wins, &behind).find(|w| w.monitor == id).map(|w| w.hwnd);
+            let full = [Some(front).filter(|h| !behind.contains(h)), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(id) && !over(h));
+            self.xbox || scaled.contains(&id) || full && !wins::desktop_shown(q)
+        };
         for s in &self.screens {
             let reaches = |w: &wins::Win| wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             if self.st.hide_on(s.m.id) == Hide::Covered && in_sight(&self.st.wins, &behind).any(reaches) {
                 self.reached.push(s.m.id);
             }
-            // What is in front on that screen decides, not only what has the keyboard.
-            let top = in_sight(&self.st.wins, &behind).find(|w| w.monitor == s.m.id).map(|w| w.hwnd);
-            let full = [Some(front).filter(|h| !behind.contains(h)), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id) && !wins::lies_over(h, s.input));
-            let desktop = || wins::desktop_shown(rect(s.m.x as f32, s.m.y as f32, s.m.w as f32, s.m.h as f32));
-            if self.xbox || scaled.contains(&s.m.id) || full && !desktop() {
+            if full(s.m.id, rect(s.m.x as f32, s.m.y as f32, s.m.w as f32, s.m.h as f32), &|h| wins::lies_over(h, s.input)) {
                 covered.push(s.m.id);
+            }
+        }
+        let mut no_corners = covered.clone();
+        for (id, [l, t, r, b]) in self.corners.screens() {
+            if self.screen(id).is_none() && full(id, rect(l as f32, t as f32, (r - l) as f32, (b - t) as f32), &|_| false) {
+                no_corners.push(id);
             }
         }
         for s in &mut self.screens {
@@ -2815,6 +2840,7 @@ impl App {
         if self.game || changed || moved {
             self.leave_to_game();
         }
+        self.show_corners(&no_corners);
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -3489,7 +3515,7 @@ impl App {
     }
 
     /// Is the menu of a tray icon open, or about to be? The bar does not leave from under it.
-    fn in_tray_menu(&self) -> bool {
+    pub fn in_tray_menu(&self) -> bool {
         self.tray_menu.as_ref().is_some_and(|m| matches!(m.focus, MenuFocus::Waiting) || wins::menu_of(m.pid, |h| self.st.wins.iter().any(|w| w.hwnd == h)))
     }
     fn clear_tray_menu(&mut self) {
@@ -3875,6 +3901,9 @@ impl App {
         } else if other_keys(&was, &now) {
             self.take_keys();
         }
+        if was.corners != now.corners || was.bar.edge != now.bar.edge {
+            self.place_corners();
+        }
         if other_room(&was, &now) {
             // A slider changes it many times in a row.
             self.later(Tick::Settled, 300);
@@ -4079,6 +4108,7 @@ impl App {
         smooth_platform::indicator::stop();
         self.tray_hover.end();
         self.screens.clear();
+        self.drop_corners();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
             self.rooms.clone().follow_soon();
