@@ -447,6 +447,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                     if st.reads == Some(true) {
                         v.push(i(g::TEXT, tr("Copy the text in it"), Act::Words(p.clone())));
                     }
+                    v.push(i(g::QR, tr("Read the QR code"), Act::Qr(p.clone())));
                 }
                 _ => {}
             }

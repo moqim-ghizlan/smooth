@@ -378,7 +378,7 @@ impl App {
             }
 
             Act::Join(link) => {
-                if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_))) {
+                if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_) | To::Link(_))) {
                     self.dismiss(0);
                 }
                 self.act(Act::Url(link), at);
@@ -406,6 +406,10 @@ impl App {
             Act::Words(path) => {
                 self.close(true);
                 jobs::words(&self.link, path);
+            }
+            Act::Qr(path) => {
+                self.close(true);
+                jobs::qr(&self.link, path);
             }
             Act::Peek => self.peek(),
             Act::Sort(s) => self.sort_clips(s),
@@ -1037,7 +1041,7 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
-    fn copy_code(&self, t: &str) -> bool {
+    pub fn copy_code(&self, t: &str) -> bool {
         self.run.hands_off || clipboard::write_secret(self.link_host(), t)
     }
     /// Remember what was picked for what was typed.

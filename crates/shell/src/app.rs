@@ -2111,6 +2111,7 @@ impl App {
                 self.dirty |= topic::LISTS;
             }
             Msg::Words(found) => self.words(found),
+            Msg::Qr(found) => self.qr(found),
             Msg::Weather(turn, _) if !jobs::WEATHER.counts(turn) => {}
             Msg::Towns(turn, _) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
@@ -3838,7 +3839,7 @@ impl App {
         self.after(Tick::Save, 400);
     }
     /// Say something that somebody who has just left the desk should still find.
-    fn say_long(&mut self, title: &str, body: &str, to: To) {
+    pub fn say_long(&mut self, title: &str, body: &str, to: To) {
         self.say(title, body);
         if let Some(t) = &mut self.st.toast {
             (t.to, t.until) = (to, t.until.max(Instant::now() + Duration::from_secs(20)));

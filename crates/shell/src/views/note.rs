@@ -18,7 +18,7 @@ const MOST: f32 = 68.0;
 /// What it says, and where a click on it leads.
 pub fn whole(t: &Toast) -> (String, Act) {
     let act = match &t.to {
-        To::Sender | To::Flash | To::Timer(_) | To::Event(_) | To::Limit(_) => Act::NoteOpen(t.note.id),
+        To::Sender | To::Flash | To::Timer(_) | To::Event(_) | To::Limit(_) | To::Link(_) => Act::NoteOpen(t.note.id),
         To::Thread(id) => Act::Agent(id.clone()),
         To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
         To::File(p) => Act::Url(p.clone()),
@@ -40,6 +40,7 @@ pub fn extra(sh: &Shared, t: &Toast) -> Option<(String, &'static str, Act, f32)>
     let (label, name, act) = match &t.to {
         To::Timer(_) => (format!("+5 {}", tr("min")), tr("Five more minutes"), Act::Snooze),
         To::Event(Some(link)) => (tr("Join").into(), tr("Join"), Act::Join(link.clone())),
+        To::Link(link) => (tr("Open").into(), tr("Open link"), Act::Join(link.clone())),
         _ => return None,
     };
     let w = sh.measure(&label, 13.0, 600, None).0.ceil() + 24.0;
@@ -85,5 +86,29 @@ pub fn draw(ui: &mut Ui) {
     ui.icon_button(rect(a.w - 38.0, 8.0, 28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
     if let To::File(p) = &t.to {
         ui.icon_button(rect(a.w - 68.0, 8.0, 28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    #[test]
+    fn a_click_on_what_a_qr_code_said_does_not_open_it() {
+        let note = smooth_platform::notify::Note {
+            id: 0,
+            app: smooth_core::APP.into(),
+            aumid: String::new(),
+            title: "Copied".into(),
+            body: "example.com".into(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
+        let t = Toast { note, until: Instant::now(), to: To::Link("https://example.com".into()) };
+        assert!(matches!(whole(&t).1, Act::NoteOpen(0)), "only its button does");
     }
 }

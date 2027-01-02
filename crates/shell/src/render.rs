@@ -18,6 +18,7 @@ use smooth_core::ics::Event;
 use smooth_core::layout::Seat;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
+use smooth_core::scanned::Scanned;
 use smooth_core::stash::{Picture, Sort, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::{Aside, Task};
@@ -572,6 +573,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "soon" => {
                         let note = os::notify::Note { title: "Design review".into(), body: format!("{}  Small room", st.clock(990)), ..over(st).note };
                         st.toast = Some(Toast { note, until: soon, to: To::Event(Some("https://meet.jit.si/a".into())) });
+                    }
+                    "qr" => {
+                        let Scanned::Link(body) = Scanned::new("https://example.com/menu/today?table=12") else { unreachable!() };
+                        st.toast = Some(Toast { note: os::notify::Note { title: tr("Copied").into(), body, ..over(st).note }, until: soon, to: To::Link("https://example.com".into()) });
                     }
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
                     "download" => {

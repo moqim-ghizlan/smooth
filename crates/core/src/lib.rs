@@ -38,6 +38,7 @@ pub mod qr_read;
 pub mod quickadd;
 pub mod release;
 pub mod removal;
+pub mod scanned;
 pub mod search;
 pub mod secrets;
 pub mod start;

@@ -9,6 +9,8 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
+use smooth_core::qr_find;
+use smooth_core::qr_read::Unread;
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, picture_sum, read_text, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
@@ -80,6 +82,8 @@ pub enum Msg {
     Reads(bool),
     /// The words in a picture, or what went wrong.
     Words(Result<String, String>),
+    /// What the QR code in a picture says, or why it was not read. The outer error is about the picture.
+    Qr(Result<Result<String, Unread>, String>),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -302,6 +306,17 @@ pub fn reads(link: &Link) {
 pub fn words(link: &Link, path: String) {
     let link = link.clone();
     thread("words", move || link.send(Msg::Words(os::ocr::read(&path).map(|l| read_text(&l)).map_err(|e| e.message()))));
+}
+pub fn qr(link: &Link, path: String) {
+    let link = link.clone();
+    let read = move || {
+        let p = os::image::decode(&os::vault::read(&path)?, 0)?;
+        // On white paper: what is see-through would be black, and the code with it.
+        let light = |q: &[u8; 4]| ((q[0] as u32 * 29 + q[1] as u32 * 150 + q[2] as u32 * 77) / 256 + 255 - q[3] as u32).min(255) as u8;
+        let light: Vec<u8> = p.bgra.as_chunks::<4>().0.iter().map(light).collect();
+        Ok(qr_find::read(&qr_find::Gray { w: p.w as usize, h: p.h as usize, light: &light }))
+    };
+    thread("qr", move || link.send(Msg::Qr(read().map_err(|e: windows::core::Error| e.message()))));
 }
 
 /// Measures the computer when asked. `None`: nobody looks any more.

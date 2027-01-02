@@ -336,6 +336,8 @@ pub enum Act {
     ClipsClear,
     /// Copy the words in a picture.
     Words(String),
+    /// Copy what a QR code in a picture says.
+    Qr(String),
     /// Look at what is selected in the list with all the room there is, or go back to the list.
     Peek,
     Sort(Sort),
@@ -532,6 +534,8 @@ pub enum To {
     Event(Option<String>),
     /// The time of an app that was in front as long as its limit.
     Limit(String),
+    /// The address in a QR code. Only its button opens it, as it is too easy to click the message without reading it.
+    Link(String),
 }
 
 /// What is known about new versions.
