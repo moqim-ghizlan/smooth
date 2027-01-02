@@ -748,7 +748,7 @@ The panel is the one of its island (`What::Widget(Island::Chat)`), and opens wit
 - **What the model can.** The list of models may say how much they read and whether they see pictures. It is kept in `ai-models.json` after somebody pressed *Test*, because to ask again would be to send something
   nobody wanted. What is not known is not claimed: then the question is sent, and a refusal is shown with the question still there.
 - **On the disk.** Sealed or not written at all (`store::write_sealed`), one file for each conversation, so that one that cannot be read costs only itself. The index is mended from the files. One that Windows cannot open is not deleted.
-- **Painting.** Each message is laid out once and kept (`Laid`). While an answer comes, only the last one is laid out again, ten times a second at most; the end is followed only if it was in sight. Nothing blinks or turns while one waits.
+- **Painting.** Each message is laid out once and kept (`Laid`). While an answer comes, only the last one is laid out again, ten times a second at most; the end is followed only if it was in sight. A question rises to its place once, on a layer of its own (`Out::rise`), and the three points move while nothing has come yet (`Out::wait`); neither happens without animations or while power is saved.
 - **What an answer says** is text and nothing else. Links are `http` or `https` and show their real address, pictures in it are words, and the pill only tells that an answer is there, not even that while others see the screen.
 
 What an AI may do one day goes the same way: `Piece::Call` and `Piece::Result` are kept in a conversation already, `Ask::tools` offers them, and a card would be one more `Part` in `views/chat.rs`.

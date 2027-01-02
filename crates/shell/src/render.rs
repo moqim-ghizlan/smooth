@@ -1057,6 +1057,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 if let Some(c) = o.caret {
                     p.fill(c, 0.8, st.pal.accent);
                 }
+                if let Some(d) = o.wait {
+                    (0..3u8).for_each(|i| p.circle(d.x + 3.0 + 10.0 * f32::from(i), d.cy(), 3.0, st.pal.accent.alpha(1.0 - 0.3 * f32::from(i))));
+                }
             });
             p.unclip();
         }

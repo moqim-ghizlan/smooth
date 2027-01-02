@@ -280,8 +280,18 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
             laid.all.push(m);
         }
     }
-    laid.all.iter().map(|m| m.h + GAP).sum::<f32>() + 4.0
+    laid.all.iter().map(|m| m.h + GAP).sum::<f32>() + TOP
 }
+/// The question nothing has answered yet, and how far down it begins.
+fn newest(st: &State) -> Option<(u64, f32)> {
+    let chat = st.chat.all.shown();
+    chat.turns.last().filter(|s| s.state == Came::Coming && s.silent())?;
+    let n = chat.turns.iter().rposition(|s| s.who == Who::User)?;
+    let mut hash = DefaultHasher::new();
+    (chat.id, n, chat.turns[n].at).hash(&mut hash);
+    Some((hash.finish(), TOP + st.chat.laid.borrow().all.iter().take(n).map(|m| m.h + GAP).sum::<f32>()))
+}
+const TOP: f32 = 4.0;
 const GAP: f32 = 14.0;
 /// Free on the side where the mark of the list is.
 const EDGE: f32 = 8.0;
@@ -376,6 +386,7 @@ pub fn draw(ui: &mut Ui) {
     }
     ui.out.body = Some((a, lay(st, ui.p.shared(), a.w - EDGE)));
     ui.out.end = true;
+    ui.out.rise = newest(st);
 }
 
 /// Before the first question.
@@ -523,7 +534,7 @@ pub fn body(ui: &mut Ui) {
     lay(st, ui.p.shared(), a.w - EDGE);
     let laid = st.chat.laid.borrow();
     let chat = st.chat.all.shown();
-    let mut y = 4.0;
+    let mut y = TOP;
     for (n, (m, s)) in laid.all.iter().zip(&chat.turns).enumerate() {
         // All of it in one piece, for those who have it read to them.
         let s_text = s.text();
@@ -581,7 +592,7 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
             ui.p.passage(p, rect(r.x + 12.0, r.y + 32.0, r.w - 24.0, p.height), c.text, c.accent);
         }
         Part::Picture(p) => picture(ui, (id, *p), r),
-        Part::Wait => (0..3u8).for_each(|i| ui.p.circle(r.x + 5.0 + 10.0 * f32::from(i), r.cy(), 3.0, c.accent.alpha(1.0 - 0.3 * f32::from(i)))),
+        Part::Wait => ui.out.wait = Some(rect(r.x + 2.0, r.cy() - 3.0, 26.0, 6.0)),
         Part::Copy => {
             let done = copied(None);
             small(ui, r, if done { g::CHECK } else { g::COPY }, if done { tr("Copied") } else { tr("Copy") }, Act::Chat(Do::Copy(n, None, s.text())))
@@ -677,6 +688,23 @@ mod tests {
         for what in [(|p| matches!(p, Part::Copy)) as fn(&Part) -> bool, |p| matches!(p, Part::Again), |p| matches!(p, Part::Edit)] {
             assert!(has(&st, what));
         }
+    }
+    #[test]
+    fn a_question_is_new_until_something_answers_it() {
+        let easel = Easel::new();
+        let mut st = state();
+        answer(&mut st, "Yes");
+        st.chat.all.hear(1, &Event::End(Why::Done), 3, true);
+        let first = lay(&st, &easel.gfx.shared, 380.0);
+        assert_eq!(newest(&st), None);
+        st.chat.all.say("Another", 0, 4);
+        st.chat.all.answer(2, 4);
+        lay(&st, &easel.gfx.shared, 380.0);
+        let (_, y) = newest(&st).unwrap();
+        // The buttons below what was the last message are gone.
+        assert!(y > TOP && y <= first, "{y} of {first}");
+        st.chat.all.hear(2, &Event::Text("Well".into()), 5, true);
+        assert_eq!(newest(&st), None);
     }
     #[test]
     fn what_stands_in_the_way_is_said_with_a_way_out() {
