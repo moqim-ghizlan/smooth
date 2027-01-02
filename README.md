@@ -52,6 +52,10 @@ A finished download can wait there in the same way, if you switch that on under 
 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
+**Workspaces** remember where your windows are. Arrange them as you like, give them a name with a right click on the bar, and that name puts them back
+later, from the same place or from the search. Only windows that are open move; nothing is started, closed or brought to you from another
+virtual desktop, and programs that run as administrator stay where they are.
+
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
 the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it. One slip of the fingers does no harm, nor does Russian typed on the English layout or the other way round.

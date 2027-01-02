@@ -13,6 +13,12 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### Workspaces
+
+- Keep where your windows are under a name, and put them back there later: after a screen was unplugged, or when everything is in a mess. It is in the menu of the bar, and
+  typing the name in Start does it too. Places are kept as parts of the screen, so half a screen stays half of any other. What is not open is not
+  started, nothing is ever closed, and you are told how many windows are in place.
+
 ### Corners of the screen
 
 - Push the pointer into a corner of the screen and leave it there for a moment: Start, Task View, the desktop, or the lock screen. Choose it for each

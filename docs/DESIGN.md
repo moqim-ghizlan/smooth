@@ -447,6 +447,22 @@ Windows keeps it on its screen otherwise. Everything is posted, never sent, so a
 
 The live picture is moved, not registered again, or it would blink with every step of the mouse.
 
+## Workspaces
+
+A workspace is a list of places: the app, the screen by its lasting name, and left, top, width and height as parts of the room windows have there (`core/workspaces.rs`).
+Pixels would be wrong as soon as the scale, the screen or the bar changes. Which of several windows of an app goes where is decided by distance, so nothing
+moves that is right already, and no titles have to be written down.
+
+What is seen of a window is smaller than what Windows calls its place, because of the edges nobody sees. `wins::stand` and `wins::landing_at` take them off and
+add them again, in the pixels of the screen it goes to. While a window is minimised or maximised they cannot be told. Such a window is moved a second time once they can, and
+never a third time: two programs that want the same window somewhere else would not stop.
+
+Windows is asked to move them without waiting (`move_to`), so its answer says nothing. After a moment everything is read again, and that is what the pill
+tells. All of this is on a thread of its own.
+
+Left out: starting what is missing, as programs show other windows first, remember places of their own or never come. Windows that were snapped are in
+the right place afterwards, but Windows no longer knows that they belong together. And the order of the windows stays, so one can be back in its place behind another.
+
 ## Virtual desktops
 
 The public interface of Windows (`IVirtualDesktopManager`) only tells on which desktop a window is. Those that can do more are private and
@@ -673,6 +689,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
+| `workspaces.json` | where windows were: the app, the screen and the place, never a title |
 | `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
