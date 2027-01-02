@@ -2,6 +2,7 @@
 pub mod agents;
 pub mod ai;
 pub mod applist;
+pub mod arrivals;
 pub mod banner;
 pub mod blink;
 pub mod bluetooth;
