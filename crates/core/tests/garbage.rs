@@ -190,9 +190,11 @@ fn typed_text() {
             "1월 5일 오후 3시",
             "Nha sĩ ngày 5 tháng 1 năm 2028",
             "5 de enero",
+            "Gym every monday at 6pm",
+            "Loyer le 5 de chaque mois",
         ],
         |t| {
-            let _ = (quickadd::parse(t, today, today), quickadd::noted(t, today), quickadd::duration(t));
+            let _ = (quickadd::parse(t, today.at(600), today), quickadd::noted(t, today.at(600)), quickadd::duration(t));
         },
     );
     feed(&["tomorrow + 90 days", "24.12. - 2026-01-01", "friday - today"], |t| {

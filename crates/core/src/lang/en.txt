@@ -27,3 +27,9 @@
 @add_plain = at, @
 @add_midday = noon
 @add_tonight = tonight
+@add_every = every, each
+@add_every_days = mondays | tuesdays | wednesdays | thursdays | fridays | saturdays | sundays
+@add_daily = every day, each day
+@add_weekly = every week, each week
+@add_monthly = every month, each month, of every month, of each month
+@add_yearly = every year, each year

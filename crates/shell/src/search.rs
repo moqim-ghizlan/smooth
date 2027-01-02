@@ -139,9 +139,11 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
 /// or a film, so that comes below all that was found.
 fn jot(st: &State, q: &str, e: quickadd::Entry) -> Hit {
     let (todo, event) = (tr("Add a to-do"), tr("Add to the calendar"));
-    let (glyph, kind, score) = if e.minutes.is_some() { (g::CALENDAR, event, 900) } else { (g::TODO, todo, 50) };
-    let mut h = hit(&e.title, &st.when(e.day, e.minutes), IconRef::Glyph(glyph), kind, Act::Jot(q.into(), true), score);
-    if e.minutes.is_none() {
+    let event_only = e.minutes.is_some() || e.repeat.is_some();
+    let (glyph, kind) = if event_only { (g::CALENDAR, event) } else { (g::TODO, todo) };
+    let score = if e.minutes.is_some() { 900 } else { 50 };
+    let mut h = hit(&e.title, &st.first_time(&e), IconRef::Glyph(glyph), kind, Act::Jot(q.into(), true), score);
+    if !event_only {
         h.more = vec![(g::CALENDAR, event, Act::Jot(q.into(), false))];
     }
     h
@@ -197,7 +199,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let words: Vec<&str> = q.split_whitespace().collect();
     let (sum, timer, url) = (!v.is_empty(), quickadd::timer(q), search::as_url(q));
     if !sum && timer.is_none() && url.is_none() {
-        v.extend(quickadd::noted(q, st.today()).map(|e| jot(st, q, e)));
+        v.extend(quickadd::noted(q, st.now).map(|e| jot(st, q, e)));
     }
     if let Some(s) = timer {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
@@ -347,6 +349,10 @@ mod tests {
         assert!(matches!(&h.act, Act::Jot(t, true) if t == "Dentist tomorrow 3pm") && habit(&h).is_none());
         assert_eq!(first(&st, "Dentist 9:00").sub, "Today · 9:00", "also when that is over");
         assert!(first(&st, "Dentist March 5 2028 3pm").sub.contains("2028"));
+        let h = first(&st, "Gym every monday 6pm");
+        assert_eq!((h.sub.as_str(), h.kind), ("Every week · Monday, January 4 · 18:00", "Add to the calendar"));
+        let h = first(&st, "Bins every tuesday");
+        assert!(h.kind == "Add to the calendar" && h.more.is_empty(), "a thing to do does not come back");
         // Nothing but the web looks like it.
         let h = first(&st, "Groceries tomorrow");
         assert!(h.kind == "Add a to-do" && matches!(&h.more[..], [(_, _, Act::Jot(_, false))]));

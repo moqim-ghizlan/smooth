@@ -27,6 +27,12 @@
 @add_minutes = min, mn, minute, minutes
 @add_seconds = s, sec, seconde, secondes
 @add_timer = minuteur, minuterie
+@add_every = chaque, tous les, toutes les
+@add_every_days = lundis | mardis | mercredis | jeudis | vendredis | samedis | dimanches
+@add_daily = chaque jour, tous les jours
+@add_weekly = chaque semaine, toutes les semaines
+@add_monthly = chaque mois, tous les mois, de chaque mois
+@add_yearly = chaque année, chaque annee, tous les ans, toutes les années
 window|windows = fenêtre|fenêtres
 agent waits for you|agents wait for you = agent vous attend|agents vous attendent
 agent at work|agents at work = agent au travail|agents au travail

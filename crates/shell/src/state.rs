@@ -13,6 +13,7 @@ use smooth_core::i18n::{self, tr};
 use smooth_core::ics::Event;
 use smooth_core::jumps::Group;
 use smooth_core::lyrics::{self, Line};
+use smooth_core::quickadd;
 use smooth_core::release::{Release, Version};
 use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
@@ -1090,6 +1091,11 @@ impl State {
             s += &format!(" · {}", self.clock(m));
         }
         s
+    }
+    /// When something that was typed takes place, and how often.
+    pub fn first_time(&self, e: &quickadd::Entry) -> String {
+        let when = self.when(e.day, e.minutes);
+        e.repeat.map_or(when.clone(), |r| format!("{} · {when}", crate::views::home::every(r.rule())))
     }
     pub fn month_year(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::month_year(day), |d| i18n::month_and_year(&d.title, &d.year))

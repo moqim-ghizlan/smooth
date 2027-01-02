@@ -510,11 +510,11 @@ impl App {
                 self.act(Act::Open(What::Home), at);
             }
             Act::Jot(text, todo) => {
-                let Some(e) = quickadd::noted(&text, self.st.today()) else { return };
+                let Some(e) = quickadd::noted(&text, self.st.now) else { return };
                 if self.panel() == Some(&What::Start) {
                     self.close(true);
                 }
-                let (title, when) = (e.title.clone(), self.st.when(e.day, e.minutes));
+                let (title, when) = (e.title.clone(), self.st.first_time(&e));
                 self.note_down(e, todo);
                 // It was a free sentence: whoever typed it can see at a glance how it was taken.
                 self.say(&title, &when);
@@ -1026,12 +1026,13 @@ impl App {
     /// Keep a new to-do or event. `todo`: without a time it is a thing to do, not an event of the whole day.
     fn note_down(&mut self, e: quickadd::Entry, todo: bool) {
         match e.minutes {
-            None if todo => {
+            // A thing to do does not come back.
+            None if todo && e.repeat.is_none() => {
                 self.st.todos.push(Todo { text: e.title, done: false, day: e.day });
                 self.todos_changed();
             }
             m => {
-                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(m.unwrap_or(0)), all_day: Some(m.is_none()), ..Default::default() });
+                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(m.unwrap_or(0)), all_day: Some(m.is_none()), repeat: e.repeat.map(|r| r.rule().into()), except: vec![] });
                 self.events_changed();
             }
         }
@@ -1069,11 +1070,12 @@ impl App {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
                 let page = if f == Field::Agenda { self.st.day } else { today };
-                let Some(e) = quickadd::parse(&text, today, page) else { return };
-                let (day, before) = (e.day, self.st.own.len());
+                let Some(e) = quickadd::parse(&text, self.st.now, page) else { return };
+                let (day, before, back) = (e.day, self.st.own.len(), e.repeat.is_some());
                 self.note_down(e, f == Field::Todo);
                 if self.st.own.len() > before {
-                    if f == Field::Todo {
+                    // One that comes back can begin on another day than the one on show.
+                    if f == Field::Todo || back {
                         self.st.day = day;
                     }
                     self.written = Some(before);
