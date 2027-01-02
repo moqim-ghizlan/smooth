@@ -570,6 +570,13 @@ so they also outlive an update and a restart. The sound at the end is the alarm 
 and one that was slept through is still told while its event has not begun. An event only gets a button to join when its text holds an `https` address
 of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
 
+## Notifications for later
+
+A right click can put a notification off. What is kept is what it said and which app it was from, not where a click led: that is often stale by then. It
+comes back with the minute of the clock, one at a time, and only when it can be seen and nobody else reads along; until then it stays in the list. It does
+not go through `App::toast`, which may decide to show nothing and looks for login codes to keep. Those cannot be put off in the first place, which
+is checked when the menu opens and again when it is chosen.
+
 ## Limits for apps
 
 An app can have a limit per day in `config.toml`, as it is a choice and not a measurement. `App::screen_time` is the only place where time is added, so
@@ -644,6 +651,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
+| `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |

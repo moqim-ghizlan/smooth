@@ -36,7 +36,8 @@ notification, a volume change, a microphone or camera in use, a login code to co
 
 - player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event, and “Gym every Monday 6pm” one that comes back. The pill can remind you a few
+- to-do list, notifications, calendar. A right click on a notification brings it back in an hour, in the evening or the next morning.
+  “Dentist at 3 pm tomorrow” is enough to add an event, and “Gym every Monday 6pm” one that comes back. The pill can remind you a few
   minutes before one, and when it is a video call, a click joins it. The days of a second calendar can stand below those of the
   month: the Persian, Islamic or Hebrew one, or the lunar one of China, Vietnam or Korea. The first three can also count the months.
 
@@ -234,7 +235,8 @@ else talks to the network only once you switch it on:
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
-pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
+pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
+code cannot be put off. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
 you drag out or open is an ordinary file from then on. The list can be switched off, and
 leaves out what password managers mark as private, and text that looks like an access key. What
 Illustrator copies is not looked at, because it would be disturbed; `not_from` under `[feeds]` in `config.toml` can name other programs. AI plan limits come from files T3 Code, the Claude app, Codex and, if you

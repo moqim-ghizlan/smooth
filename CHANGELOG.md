@@ -13,6 +13,11 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### Notifications
+
+- A right click on a notification can put it off: for an hour, until the evening or until the next morning. Then it comes back in the pill, also after a
+  restart, and not while you share your screen or under Do not disturb. Until then it is kept encrypted. One with a login code cannot be put off.
+
 ### Screen time
 
 - An app can have a limit per day: click it in the panel. When its time is up the pill says so, once. Nothing is closed, and nothing is said during
