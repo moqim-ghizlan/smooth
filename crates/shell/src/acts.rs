@@ -994,6 +994,20 @@ impl App {
         self.dirty |= topic::AGENDA;
     }
 
+    /// Keep a new to-do or event. `todo`: without a time it is a thing to do, not an event of the whole day.
+    fn note_down(&mut self, e: quickadd::Entry, todo: bool) {
+        match e.minutes {
+            None if todo => {
+                self.st.todos.push(Todo { text: e.title, done: false, day: e.day });
+                self.todos_changed();
+            }
+            m => {
+                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(m.unwrap_or(0)), all_day: Some(m.is_none()) });
+                self.events_changed();
+            }
+        }
+    }
+
     /// Change what is pinned in Start. From the first change on it has pins of its own.
     pub fn arrange(&mut self, f: impl FnOnce(&mut StartPins)) {
         let mut pins = self.st.start_pins();
@@ -1027,20 +1041,13 @@ impl App {
                 // On another day's page a day has to be named only to mean a different one.
                 let page = if f == Field::Agenda { self.st.day } else { today };
                 let Some(e) = quickadd::parse(&text, today, page) else { return };
-                let day = e.day;
-                match (f, e.minutes) {
-                    (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
-                        self.todos_changed();
+                let (day, before) = (e.day, self.st.own.len());
+                self.note_down(e, f == Field::Todo);
+                if self.st.own.len() > before {
+                    if f == Field::Todo {
+                        self.st.day = day;
                     }
-                    (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)), all_day: Some(m.is_none()) });
-                        self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
-                        self.written = Some(self.st.own.len() - 1);
-                    }
+                    self.written = Some(before);
                 }
                 clear(self);
             }
