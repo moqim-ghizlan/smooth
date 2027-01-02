@@ -990,6 +990,8 @@ mod tests {
         let easel = Easel::new();
         let mut st = state();
         st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: None });
+        // Without one its tile would have nothing to do.
+        st.cfg.modes.list = vec![smooth_core::config::Mode { name: "Work".into(), ..Default::default() }];
         let ctx = screen(1080.0);
         for n in 0..=Tile::ALL.len() {
             st.cfg.quick.tiles = Tile::ALL[..n].to_vec();
