@@ -410,3 +410,21 @@ fn conversations() {
         }
     });
 }
+
+#[test]
+fn places_of_secrets() {
+    feed(
+        &[
+            "npm start --db-password='a b;c' --token abc; $env:API_KEY = \"abc\"\r\nmysql -uroot -pabc shop",
+            "DATABASE_URL=postgres://app:short@db.example/shop curl -u bob:abc -H \"Authorization: Bearer abc def\" https://a.example/?token=abc&x=1",
+            "echo x | docker login --password-stdin\n-----BEGIN PRIVATE KEY-----\nabc",
+        ],
+        |t| {
+            let mut end = 0;
+            for r in secrets::parts(t) {
+                assert!(r.start >= end && t.get(r.clone()).is_some_and(|p| !p.is_empty()), "{t:?}");
+                end = r.end;
+            }
+        },
+    );
+}

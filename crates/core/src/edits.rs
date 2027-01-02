@@ -1,7 +1,9 @@
 //! Steps as somebody writes them by hand: a kind, and one or two fields of text. What cannot be written there stays as it is.
 use crate::steps::{line, Shell, What};
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     App,
     Server,
