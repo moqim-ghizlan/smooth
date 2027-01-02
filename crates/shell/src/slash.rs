@@ -67,6 +67,12 @@ pub struct File {
     pub name: String,
     pub path: String,
 }
+/// `shop clone code chrome`: the name of a workspace, and the apps that are to go into it. Both may be missing.
+fn cloned(text: &str) -> Option<(String, String)> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let at = words.iter().position(|w| ["clone", "cloner", "cloné"].contains(&w.to_lowercase().as_str()))?;
+    Some((words[..at].join(" "), words[at + 1..].join(" ")))
+}
 /// What is written behind a command. `key`: which one it is, if that is known.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arg {
@@ -472,7 +478,10 @@ impl App {
             "space" if arg.text.is_empty() => self.act(Act::Open(What::Workspaces), at),
             "space" => match id {
                 Some(id) => self.act(Act::RunWorkspace(id, false), at),
-                None => return nothing(),
+                None => match cloned(&arg.text) {
+                    Some((name, apps)) => self.clone_workspace(&name, &apps),
+                    None => return nothing(),
+                },
             },
             "windows" => match id.and_then(|id| self.st.workspaces.by_id(id)).map(|w| w.name.clone()) {
                 Some(name) => self.arrange_windows(name),
@@ -650,6 +659,12 @@ mod tests {
         rows(st, &token(&st.chat.slash.book, text, text.chars().count()).unwrap())
     }
 
+    #[test]
+    fn a_workspace_can_be_made_from_a_line() {
+        let of = |t| cloned(t).map(|(n, a)| format!("{n}|{a}"));
+        assert_eq!(of("my shop cloner vscode  chrome").as_deref(), Some("my shop|vscode chrome"));
+        assert_eq!((of("clone").as_deref(), of("shop"), of("clones")), (Some("|"), None, None));
+    }
     #[test]
     fn a_browser_only_gets_an_address() {
         assert_eq!(pages("").as_deref(), Some(""));
