@@ -48,6 +48,7 @@ pub mod runs;
 pub mod scanned;
 pub mod search;
 pub mod secrets;
+pub mod select;
 pub mod start;
 pub mod stash;
 pub mod stats;

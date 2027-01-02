@@ -392,6 +392,34 @@ fn what_an_ai_writes() {
 }
 
 #[test]
+fn what_is_selected_in_an_answer() {
+    use select::{quoted, Grain, Kind, Piece, Place, Selection};
+    let mut d = Dice(5);
+    feed(&["l'e\u{301}t\u{e9} 👨‍👩‍👧🇫🇷👍🏽 كَتَبَ\nתב 日本カナ_9\n\n  x", "a", ""], |t| {
+        let pieces: Vec<Piece> = [Kind::Written, Kind::Item { depth: 1, sign: "1.".into() }, Kind::Code].into_iter().enumerate().map(|(n, k)| Piece::new(n, k, t.into())).collect();
+        let all: Vec<(usize, &Piece)> = pieces.iter().enumerate().map(|(n, p)| (n / 2, p)).collect();
+        let len = t.encode_utf16().count();
+        let mut place = || {
+            let piece = d.roll(4);
+            Place { turn: piece / 2, piece, unit: d.roll(len + 3) as u32 }
+        };
+        for grain in [Grain::Sign, Grain::Word, Grain::Paragraph] {
+            let mut s = Selection::start(1, place(), grain, &all);
+            s.to(place(), &all);
+            for (turn, p) in &all {
+                if let Some(r) = s.of(*turn, p) {
+                    let units: Vec<u16> = t.encode_utf16().collect();
+                    assert!(String::from_utf16(&units[r.start as usize..r.end as usize]).is_ok_and(|s| !s.is_empty()), "cut in half: {t:?} {r:?}");
+                }
+            }
+            let text = s.copied(&all);
+            assert_eq!(text.is_empty(), s.is_empty(&all));
+            drop(quoted(&text));
+        }
+    });
+}
+
+#[test]
 fn conversations() {
     let seed = r#"{"id":3,"title":"a","made":1,"used":2,"kept":false,"turns":[{"who":"user","parts":[{"picture":1},{"text":"a"}],"at":1,"state":"whole"},{"who":"model","parts":[{"text":"b"}],"at":2,"state":{"failed":{"fault":"large","said":"c"}},"size":9}]}"#;
     feed(&[seed], |t| {
