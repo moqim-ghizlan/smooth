@@ -39,6 +39,7 @@ pub mod runs;
 pub mod sqlite;
 pub mod stats;
 pub mod taskbar;
+pub mod tidying;
 pub mod tray;
 pub mod util;
 pub mod vault;
