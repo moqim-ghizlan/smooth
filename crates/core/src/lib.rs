@@ -58,6 +58,7 @@ pub mod stats;
 pub mod steps;
 pub mod store;
 pub mod tasks;
+pub mod tidying;
 pub mod toast;
 pub mod tray_menu;
 pub mod tray_refresh;
