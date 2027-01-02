@@ -11,6 +11,7 @@ use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::date::Date;
+use smooth_core::slides::{between, Move};
 use smooth_core::start::{Target, Tile, Zone};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
@@ -30,6 +31,8 @@ pub struct Cx<'a> {
     pub scale: f32,
     pub lens: &'a Lens,
 }
+
+mod turns;
 
 const TILE: f32 = 480.0;
 /// Where strip `i` begins and how high it is. It ends on a whole pixel, or two strips would share one,
@@ -123,6 +126,10 @@ struct Body {
     scroll: f32,
     /// What was brought into the middle last.
     centre: Option<Rect>,
+    /// A line that has left the list folds up: until when, and the list with it, which shows what is above.
+    fold: Option<(Instant, ContainerVisual)>,
+    /// Pixels in a unit, as it was painted.
+    k: f32,
     /// A finger has pushed it: when, from where, how fast, and how it comes to rest.
     pushed: Option<(Instant, f32, f32, Spring)>,
     /// Whose list it is, if it is the list of a day.
@@ -176,6 +183,8 @@ impl Body {
             total,
             scroll: 0.0,
             centre: None,
+            fold: None,
+            k,
             pushed: None,
             day,
             rtl: cx.st.rtl,
@@ -401,6 +410,7 @@ impl Body {
         if to == self.scroll {
             return Ok(());
         }
+        self.unfold()?;
         (self.scroll, self.pushed) = (to, None);
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
@@ -413,6 +423,7 @@ impl Body {
         if (to - was).abs() < 1.0 || cx.motion.reduced {
             return Ok(());
         }
+        self.unfold()?;
         // With this one it neither jerks when the finger lifts nor runs over the end.
         let spring = Spring::new(speed / (to - was), 1.0);
         (self.scroll, self.pushed) = (to, Some((Instant::now(), was, speed, spring)));
@@ -532,6 +543,8 @@ pub struct Page {
     turned: bool,
     /// What has come to its place last. It does so once.
     risen: Option<u64>,
+    /// How the view that is being painted takes the place of the one before, if that is to be seen.
+    way: Option<Move>,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -568,6 +581,7 @@ impl Page {
             gone: vec![],
             turned: false,
             risen: None,
+            way: None,
             held: None,
             out: Out::default(),
         })
@@ -591,13 +605,18 @@ impl Page {
     /// unless it shows something else now.
     fn lay(&mut self, cx: &Cx, w: &What, was: Option<Body>, room: Option<(Rect, f32)>, day: Option<Date>, swap: bool) -> Result<Option<Body>> {
         let Some((area, total)) = room else {
-            match was {
-                Some(b) if swap => self.retire(cx, b)?,
-                Some(b) => self.drop_part(&b.clip),
-                None => {}
+            if let Some(b) = was {
+                match self.way.filter(|_| day.is_none()) {
+                    Some(way) => self.part_from(cx, b, way)?,
+                    None if swap => self.retire(cx, b)?,
+                    None => self.drop_part(&b.clip),
+                }
             }
             return Ok(None);
         };
+        let way = self.way.filter(|_| day.is_none());
+        // What comes has to be painted before it is known how the one before leaves.
+        let mut left = None;
         let mut b = match was {
             Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
             was => {
@@ -608,13 +627,15 @@ impl Page {
                     b.scroll = b.limit();
                     glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
                 }
-                if swap {
+                if way.is_some() {
+                    left = was;
+                } else if swap {
                     fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                     if let Some(old) = was {
                         self.retire(cx, old)?;
                     }
-                } else if let Some(old) = was {
-                    self.drop_part(&old.clip);
+                } else if let Some(mut old) = was {
+                    old.unfold()?;
                     b.scroll = if old.day == day { old.scroll.clamp(0.0, b.limit()) } else { 0.0 };
                     if end {
                         // What was brought to the middle of a conversation once is left alone as the rest grows.
@@ -624,6 +645,11 @@ impl Page {
                     if end && old.at_end() && b.scroll != b.limit() {
                         b.scroll = b.limit();
                         glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
+                    }
+                    if old.out.rows.is_empty() {
+                        self.drop_part(&old.clip);
+                    } else {
+                        left = Some(old);
                     }
                 }
                 if let Some((new, y)) = self.out.rise.filter(|_| day.is_none()) {
@@ -636,13 +662,23 @@ impl Page {
                 b
             }
         };
-        b.paint(cx, w, true)?;
-        b.middle(cx, w)?;
+        b.paint(cx, w, true).and_then(|_| b.middle(cx, w)).inspect_err(|_| {
+            // Two lists on top of each other would be worse than none.
+            if let Some(old) = &left {
+                self.drop_part(&old.clip);
+            }
+        })?;
+        match (way, left) {
+            (Some(way), left) => self.come(cx, w, &mut b, left, way)?,
+            (None, Some(old)) => self.fold(cx, &mut b, old)?,
+            (None, None) => {}
+        }
         Ok(Some(b))
     }
 
     /// The list that was there fades out under the new one, then goes.
-    fn retire(&mut self, cx: &Cx, old: Body) -> Result<()> {
+    fn retire(&mut self, cx: &Cx, mut old: Body) -> Result<()> {
+        old.unfold()?;
         let out = cx.motion.content_out();
         fade(&old.clip, None, 0.0, out, Duration::ZERO)?;
         self.gone.push((self.root.clone(), old.clip.cast()?, Instant::now() + out));
@@ -678,9 +714,13 @@ impl Page {
             views::draw(&mut ui, w);
             out = ui.done();
         })?;
+        self.way = self.out.scene.zip(out.scene).filter(|_| swap).and_then(|(was, is)| between(was, is));
         self.out = out;
         self.parts(cx, soft)?;
         self.sprites(cx)?;
+        if let Some(Move::Choose(id)) = self.way {
+            self.raise_title(cx, id)?;
+        }
         let (body, day) = (self.body.take(), self.day.take());
         self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
         self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), false)?;
@@ -886,8 +926,9 @@ impl Page {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
                     }
                     if fresh && !first {
-                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        if !matches!(s.draw, Drawn::Label(..)) {
+                        let still = matches!(s.draw, Drawn::Title(..)) && cx.st.saving();
+                        fade(holder, Some(0.0), 1.0, if still { Duration::ZERO } else { cx.motion.content_in() }, Duration::ZERO)?;
+                        if !s.draw.words() {
                             scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
                         }
                     }
@@ -897,9 +938,9 @@ impl Page {
             live.sprite = s.clone();
             self.sprites.insert(s.key.clone(), live);
         }
-        let out = cx.motion.popover();
         for (_, l) in old {
-            let is_label = matches!(l.sprite.draw, Drawn::Label(..));
+            let is_label = l.sprite.draw.words();
+            let out = if matches!(l.sprite.draw, Drawn::Title(..)) && cx.st.saving() { Duration::ZERO } else { cx.motion.popover() };
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
                     if !is_label {
@@ -1286,7 +1327,10 @@ impl Page {
             }
             now < *t
         });
-        self.gone.iter().map(|g| g.2).min()
+        if let Some(b) = self.body.as_mut().filter(|b| b.fold.as_ref().is_some_and(|f| now >= f.0)) {
+            let _ = b.unfold();
+        }
+        self.gone.iter().map(|g| g.2).chain(self.body.iter().filter_map(|b| Some(b.fold.as_ref()?.0))).min()
     }
 }
 

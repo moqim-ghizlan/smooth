@@ -66,6 +66,8 @@ pub struct Shown {
     pub looks: HashMap<(u64, u32), Rc<Bitmap>>,
     /// The list of the conversations is in the place of one.
     pub list: bool,
+    /// The one on the screen that was chosen in that list, until the list comes again.
+    pub chosen: Option<u64>,
     /// The end of the conversation is out of sight.
     pub away: bool,
     /// Nothing is written down, so it is there until Smooth ends.
@@ -358,7 +360,7 @@ impl App {
     fn turn_to_chat(&mut self) {
         self.save_chats();
         let c = &mut self.st.chat;
-        (c.list, c.copied, c.picked) = (false, None, None);
+        (c.list, c.chosen, c.copied, c.picked) = (false, None, None, None);
         self.close_chats();
         self.look_at_pictures();
         self.dirty |= topic::CHAT;
@@ -1052,9 +1054,10 @@ impl App {
                     self.open(PANEL, Some(at.monitor), None);
                     self.watch_chat();
                 }
-                let keeps = self.talk.keeps;
+                let (keeps, listed) = (self.talk.keeps, self.st.chat.list);
                 if self.st.chat.all.show(id, |id| keeps.then(|| read_chat(id)).flatten()) {
                     self.turn_to_chat();
+                    self.st.chat.chosen = listed.then_some(id);
                 } else if keeps && chat_file(id).exists() {
                     self.say(tr("That did not work"), "");
                 } else {
@@ -1065,6 +1068,7 @@ impl App {
             }
             Do::List => {
                 self.st.chat.list ^= true;
+                self.st.chat.chosen = None;
                 self.st.now = util::local_now();
                 self.set_field((!self.st.chat.list).then_some(Field::Chat));
             }

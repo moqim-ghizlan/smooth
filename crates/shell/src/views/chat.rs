@@ -15,6 +15,7 @@ use smooth_core::i18n::{comma, pair, plural, tr};
 use smooth_core::marks::{read, rtl, Block, Mark, Rich};
 use smooth_core::runs::Live;
 use smooth_core::select::{Kind as Sort, Piece};
+use smooth_core::slides::{Line, Scene};
 use smooth_core::steps::{plainly, Shell, Step, What as Doing};
 use smooth_core::workspaces::Workspace;
 use smooth_core::{rect, Rect};
@@ -688,7 +689,11 @@ pub fn draw(ui: &mut Ui) {
         "" => tr("Chat"),
         t => t,
     };
-    ui.text(title, head.inset(8.0, 0.0), 15.0, 600, c.text);
+    let named = head.inset(8.0, 0.0);
+    let w = (ui.p.measure(title, 15.0, 600).ceil() + 2.0).min(named.w);
+    let key = if chats.list { "title:".into() } else { title_of(chat.id) };
+    ui.out.sprites.push(Sprite { key, r: rect(named.x, named.y, w, named.h), draw: Drawn::Title(title.into(), c.text), badge: None, magnify: false });
+    ui.out.scene = Some(if chats.list { Scene::List } else { Scene::Talk { id: chat.id, fresh: chat.is_empty(), chosen: chats.chosen == Some(chat.id) } });
 
     if chats.list {
         let rows = listed(st);
@@ -715,13 +720,18 @@ pub fn draw(ui: &mut Ui) {
         a.cut_bottom(10.0);
     }
     if chat.is_empty() {
-        return welcome(ui, a);
+        ui.out.body = Some((a, a.h));
+        return;
     }
     ui.out.body = Some((a, lay(st, ui.p.shared(), a.w - EDGE)));
     ui.out.end = true;
     ui.out.rise = newest(st);
 }
 
+/// The name of a conversation is a part of its own, so that it can come out of the list.
+pub fn title_of(id: u64) -> String {
+    format!("title:{id}")
+}
 /// Before the first question.
 fn welcome(ui: &mut Ui, a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -863,6 +873,9 @@ pub fn body(ui: &mut Ui) {
     let a = ui.p.area();
     if st.chat.list {
         return list(ui, a);
+    }
+    if st.chat.all.shown().is_empty() {
+        return welcome(ui, a);
     }
     lay(st, ui.p.shared(), a.w - EDGE);
     let laid = st.chat.laid.borrow();
@@ -1062,6 +1075,8 @@ fn answers(ui: &mut Ui, r: Rect, card: (u64, u32), deal: Deal) {
 fn list(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     for row in listed(st) {
+        let (key, high) = row.map_or_else(|when| (u64::MAX - when as u64, GROUP), |h| (h.id, ROW));
+        ui.out.rows.push(Line { key, y: a.y, h: high });
         let h = match row {
             Ok(h) => h,
             Err(when) => {

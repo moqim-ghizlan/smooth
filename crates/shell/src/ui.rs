@@ -4,6 +4,7 @@ use crate::state::*;
 use smooth_compose::reading::starts_rtl;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::slides::{Line, Scene};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -213,6 +214,8 @@ pub enum Drawn {
     Dot(Color),
     /// Text that glides together with its icon.
     Label(String, u16, Color),
+    /// What a panel is called, where another name can take its place.
+    Title(String, Color),
     /// The mark of Start.
     Mark,
     /// The same as four plain squares.
@@ -223,6 +226,10 @@ impl Drawn {
     pub fn turns(&self) -> bool {
         matches!(self, Drawn::Mark | Drawn::Squares)
     }
+    /// Words come and go without growing.
+    pub fn words(&self) -> bool {
+        matches!(self, Drawn::Label(..) | Drawn::Title(..))
+    }
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -231,6 +238,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Label(a, aw, ac), Drawn::Label(b, bw, bc)) => a == b && aw == bw && ac == bc,
+            (Drawn::Title(a, ac), Drawn::Title(b, bc)) => a == b && ac == bc,
             (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
             _ => false,
         }
@@ -259,6 +267,10 @@ pub struct Out {
     pub wait: Option<Rect>,
     /// What begins that far down in the scrolled part is new and rises to its place, once for each number.
     pub rise: Option<(u64, f32)>,
+    /// Which of several views that give way to each other this is.
+    pub scene: Option<Scene>,
+    /// The lines of a list that fold up when they leave it.
+    pub rows: Vec<Line>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.
@@ -634,6 +646,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Label(text, weight, color) => p.text(text, r, Ui::style(12.5, *weight, *color, Align::Left)),
+        Drawn::Title(text, color) => p.text(text, r, Ui::style(15.0, 600, *color, Align::Left)),
         // Four drops around a point, or four squares; the same in every language.
         Drawn::Mark | Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
