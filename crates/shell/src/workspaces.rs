@@ -128,7 +128,9 @@ impl App {
         if windows.is_empty() {
             return self.say(tr("Workspaces"), tr("No windows"));
         }
-        if !self.st.workspaces.keep(Workspace { name: name.into(), windows }) {
+        // What it starts stays with it.
+        let was = self.st.workspaces.get(name).cloned().unwrap_or_default();
+        if !self.st.workspaces.keep(Workspace { name: name.into(), windows, ..was }) {
             return self.say(tr("Workspaces"), tr("There is no room for another one"));
         }
         self.workspaces_changed();

@@ -29,7 +29,7 @@ impl Scanned {
 }
 
 /// Control characters, and those that nobody sees or that turn the direction of what follows.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     let unseen = ['\u{ad}', '\u{61c}', '\u{180e}', '\u{feff}', '\u{3164}', '\u{ffa0}'].contains(&c);
     unseen || c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
 }

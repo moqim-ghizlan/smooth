@@ -1,12 +1,26 @@
-//! Where the windows were, under a name, to put them back there later. Of a window only its app and its place are kept: a title
-//! may say more than anybody wants in a file.
+//! Under a name: where the windows were, to put them back there later, and what to start, or only one of the two. Of a window only its
+//! app and its place are kept: a title may say more than anybody wants in a file.
+use crate::search;
+use crate::steps::Step;
 use crate::{rect, Rect};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Workspace {
+    /// Stays the same when the name changes. 0 until it is kept.
+    #[serde(default)]
+    pub id: u64,
     pub name: String,
+    #[serde(default)]
     pub windows: Vec<Place>,
+    /// Where the steps work that do not say anything else.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
+    /// The sum of what somebody has said yes to, see `starts`. A file that was changed by others has another one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub accepted: String,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Place {
@@ -62,9 +76,49 @@ pub fn pair(wanted: &[(&str, Rect)], open: &[(isize, &str, Rect)]) -> Vec<(usize
     out
 }
 
+/// What people say in front of a name. Without it they would have to know that the name alone is enough.
+const WORDS: [&str; 24] = [
+    "launch",
+    "start",
+    "open",
+    "run",
+    "the",
+    "my",
+    "workspace",
+    "lance",
+    "lancer",
+    "lance-moi",
+    "moi",
+    "ouvre",
+    "ouvre-moi",
+    "ouvrir",
+    "demarre",
+    "demarrer",
+    "le",
+    "la",
+    "mon",
+    "ma",
+    "espace",
+    "de",
+    "travail",
+    "please",
+];
+/// How well what was typed fits the name of a workspace, also with a word such as "start" in front of it.
+pub fn found(typed: &str, name: &str) -> Option<i32> {
+    let words: Vec<&str> = typed.split_whitespace().collect();
+    let skip = words.iter().take_while(|w| WORDS.contains(&search::plain(w).as_str())).count();
+    let rest = Some(words[skip..].join(" ")).filter(|r| skip > 0 && !r.is_empty());
+    // What is left is short now and then, and would be in many names with a slip.
+    search::score(typed, name).max(rest.and_then(|r| search::score_exact(&r, name)))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Vec<serde_json::Value>", into = "Vec<Workspace>")]
-pub struct Workspaces(Vec<Workspace>);
+pub struct Workspaces {
+    all: Vec<Workspace>,
+    /// The highest number there was, so that nobody means another one with that of one that is gone.
+    last: u64,
+}
 impl From<Vec<serde_json::Value>> for Workspaces {
     /// One that cannot be read does not take the others along.
     fn from(all: Vec<serde_json::Value>) -> Self {
@@ -79,12 +133,13 @@ impl From<Vec<serde_json::Value>> for Workspaces {
 }
 impl From<Workspaces> for Vec<Workspace> {
     fn from(w: Workspaces) -> Self {
-        w.0
+        w.all
     }
 }
 impl Workspaces {
-    const MOST: usize = 10;
+    const MOST: usize = 50;
     const WINDOWS: usize = 50;
+    pub const STEPS: usize = 30;
     const NAME: usize = 40;
 
     /// The name as it will be kept.
@@ -92,28 +147,55 @@ impl Workspaces {
         name.trim().chars().take(Self::NAME).collect::<String>().trim_end().into()
     }
     pub fn iter(&self) -> impl Iterator<Item = &Workspace> {
-        self.0.iter()
+        self.all.iter()
     }
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.all.is_empty()
     }
     pub fn get(&self, name: &str) -> Option<&Workspace> {
-        self.0.iter().find(|w| w.name == name)
+        self.all.iter().find(|w| w.name == name)
     }
-    /// In the place of one with the same name. `false` if there is nothing to keep, or no room.
+    pub fn by_id(&self, id: u64) -> Option<&Workspace> {
+        self.all.iter().find(|w| w.id == id)
+    }
+    /// In the place of the one with the same name, and with its number. `false` if there is nothing to keep, no room, or too much
+    /// in it: one step less would be something else than what was meant.
     #[must_use]
     pub fn keep(&mut self, mut w: Workspace) -> bool {
         w.name = Self::named(&w.name);
         w.windows.truncate(Self::WINDOWS);
-        if w.name.is_empty() || w.windows.is_empty() {
+        if w.name.is_empty() || w.windows.is_empty() && w.steps.is_empty() || w.steps.len() > Self::STEPS {
             return false;
         }
-        match self.0.iter().position(|x| x.name == w.name) {
-            Some(n) => self.0[n] = w,
-            None if self.0.len() < Self::MOST => self.0.push(w),
-            None => return false,
+        number(&mut w.steps);
+        let at = self.all.iter().position(|x| x.name == w.name);
+        if at.is_none() && self.all.len() >= Self::MOST {
+            return false;
+        }
+        w.id = match at {
+            Some(n) => self.all[n].id,
+            // The number it says it has, if nobody else has or had it.
+            None if w.id > self.last && w.id < u64::from(u32::MAX) => w.id,
+            None => self.last + 1,
+        };
+        self.last = self.last.max(w.id);
+        match at {
+            Some(n) => self.all[n] = w,
+            None => self.all.push(w),
         }
         true
+    }
+    /// Put another one in the place of the one with its number, also under another name. `false` if that is gone, if somebody else has
+    /// the name, or as in `keep`.
+    #[must_use]
+    pub fn change(&mut self, w: Workspace) -> bool {
+        let Some(was) = self.by_id(w.id).cloned() else { return false };
+        let name = Self::named(&w.name);
+        let done = self.rename(&was.name, &name) && self.keep(w);
+        if !done && self.get(&was.name).is_none() {
+            let _ = self.rename(&name, &was.name);
+        }
+        done
     }
     /// `false` if another one has that name.
     #[must_use]
@@ -122,11 +204,21 @@ impl Workspaces {
         if to.is_empty() || to != from && self.get(&to).is_some() {
             return false;
         }
-        self.0.iter_mut().filter(|w| w.name == from).for_each(|w| w.name = to.clone());
+        self.all.iter_mut().filter(|w| w.name == from).for_each(|w| w.name = to.clone());
         true
     }
     pub fn remove(&mut self, name: &str) {
-        self.0.retain(|w| w.name != name);
+        self.all.retain(|w| w.name != name);
+    }
+}
+/// Gives a number to each step that has none, or that of another one.
+fn number(steps: &mut [Step]) {
+    let mut last = steps.iter().map(|s| s.id).filter(|id| *id < u32::MAX / 2).max().unwrap_or(0);
+    for n in 0..steps.len() {
+        if steps[n].id == 0 || steps[n].id >= u32::MAX / 2 || steps[..n].iter().any(|s| s.id == steps[n].id) {
+            last += 1;
+            steps[n].id = last;
+        }
     }
 }
 
@@ -212,7 +304,11 @@ mod tests {
     }
 
     fn one(name: &str) -> Workspace {
-        Workspace { name: name.into(), windows: vec![Place { app: "notes".into(), screen: "a".into(), at: [0.0, 0.0, 0.5, 1.0], maximized: false, minimized: false }] }
+        Workspace { name: name.into(), windows: vec![Place { app: "notes".into(), screen: "a".into(), at: [0.0, 0.0, 0.5, 1.0], maximized: false, minimized: false }], ..Default::default() }
+    }
+    fn starting(name: &str) -> Workspace {
+        let steps = vec![Step::new(crate::steps::What::Pause { secs: 1 }), Step::new(crate::steps::What::Port { port: 1, within: 1 })];
+        Workspace { name: name.into(), steps, ..Default::default() }
     }
     #[test]
     fn a_name_is_there_once() {
@@ -222,16 +318,67 @@ mod tests {
         other.windows[0].maximized = true;
         assert!(all.keep(other.clone()));
         assert_eq!(all.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Work", "Home"]);
-        assert_eq!(all.get("Work"), Some(&other));
+        other.id = 1;
+        assert_eq!(all.get("Work"), Some(&other), "the number stays");
         assert!(!all.rename("Home", "Work") && !all.rename("Home", "  ") && all.rename("Home", "Home"));
         assert!(all.rename("Home", "Play") && all.get("Home").is_none() && all.get("Play").is_some());
         all.remove("Play");
         assert_eq!(all.iter().count(), 1);
-        assert!(!all.keep(one(" ")) && !all.keep(Workspace { name: "Empty".into(), windows: vec![] }));
-        for n in 1..10 {
+        assert!(!all.keep(one(" ")) && !all.keep(Workspace { name: "Empty".into(), ..Default::default() }));
+        for n in 1..50 {
             assert!(all.keep(one(&n.to_string())));
         }
         assert!(!all.keep(one("One too many")) && all.keep(one("3")), "one that is there can still be replaced");
+    }
+    #[test]
+    fn a_number_means_the_same_one_for_good() {
+        let mut all = Workspaces::default();
+        assert!(all.keep(one("A")) && all.keep(starting("B")) && all.rename("B", "C"));
+        assert_eq!(all.by_id(2).unwrap().name, "C");
+        all.remove("C");
+        assert!(all.keep(one("D")) && all.by_id(2).is_none() && all.by_id(3).unwrap().name == "D");
+        // A file nobody has numbered yet, or where somebody copied a part by hand.
+        let text = r#"[{"name":"A","windows":[{"app":"n","screen":"a","at":[0,0,1,1]}]},{"id":7,"name":"B","steps":[{"do":"pause","secs":1}]},{"id":7,"name":"C","steps":[{"do":"pause","secs":1}]}]"#;
+        let all: Workspaces = serde_json::from_str(text).unwrap();
+        assert_eq!(all.iter().map(|w| w.id).collect::<Vec<_>>(), [1, 7, 8]);
+        assert_eq!(serde_json::from_str::<Workspaces>(&serde_json::to_string(&all).unwrap()).unwrap(), all);
+    }
+    #[test]
+    fn one_that_only_starts_something_is_kept_too() {
+        let mut all = Workspaces::default();
+        assert!(all.keep(starting("Shop")));
+        let w = all.get("Shop").unwrap().clone();
+        assert_eq!(w.steps.iter().map(|s| s.id).collect::<Vec<_>>(), [1, 2]);
+        // The numbers of those that stay do not change when others come and go.
+        let mut other = w.clone();
+        other.steps.remove(0);
+        other.steps.push(Step::new(crate::steps::What::Pause { secs: 5 }));
+        assert!(all.change(other));
+        assert_eq!(all.get("Shop").unwrap().steps.iter().map(|s| s.id).collect::<Vec<_>>(), [2, 3]);
+        let many = Workspace { steps: vec![w.steps[0].clone(); 31], ..starting("Many") };
+        assert!(!all.keep(many.clone()) && all.keep(Workspace { steps: many.steps[1..].to_vec(), ..many }));
+    }
+    #[test]
+    fn a_change_is_all_or_nothing() {
+        let mut all = Workspaces::default();
+        assert!(all.keep(starting("Shop")) && all.keep(one("Home")));
+        let shop = all.get("Shop").unwrap().clone();
+        assert!(!all.change(Workspace { name: "Home".into(), ..shop.clone() }), "that is somebody else");
+        assert!(!all.change(Workspace { name: "New".into(), steps: vec![], ..shop.clone() }) && !all.change(Workspace { id: 9, ..shop.clone() }));
+        assert_eq!(all.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Shop", "Home"]);
+        assert!(all.change(Workspace { name: "Store".into(), ..shop.clone() }));
+        assert_eq!((all.by_id(shop.id).unwrap().name.as_str(), all.iter().count()), ("Store", 2));
+    }
+    #[test]
+    fn a_workspace_is_found_by_its_name_and_by_asking_for_it() {
+        for typed in ["boutique", "lance boutique", "bout", "Boutique", "lance-moi le workspace boutique", "start boutique", "démarre Boutique"] {
+            assert!(found(typed, "Boutique").is_some(), "{typed}");
+        }
+        assert!(found("ecole", "École").is_some() && found("lance école", "Ecole").is_some());
+        for typed in ["ne lance pas boutique", "lance", "lance le", "lance autre"] {
+            assert!(found(typed, "Boutique").is_none(), "{typed}");
+        }
+        assert!(found("start", "Start here").is_some(), "the word itself can be the name");
     }
     #[test]
     fn a_damaged_file_loses_only_what_is_damaged() {

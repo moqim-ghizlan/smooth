@@ -258,6 +258,25 @@ fn text_fields() {
 }
 
 #[test]
+fn what_a_workspace_starts() {
+    let seed = r#"[{"id":1,"name":"Shop","folder":"C:\\shop","windows":[],"steps":[{"do":"app","target":"code","args":["."]},{"do":"run","line":"npm run dev && a","lasts":true,"folder":"x"},{"do":"port","port":8000},{"do":"pages","browser":"chrome","urls":["localhost:8000"]}]}]"#;
+    feed(&[seed], |s| {
+        let Ok(all) = serde_json::from_str::<workspaces::Workspaces>(s) else { return };
+        for w in all.iter() {
+            let _ = (w.problems(|_| true), w.starts(), w.secrets(), w.steps.iter().map(|s| (s.title(), s.whole(), w.folder_of(s))).collect::<Vec<_>>());
+            let _ = runs::Live::begin(w.clone()).0.found_again(|_| true, |_| true);
+        }
+        let text = serde_json::to_string(&all).unwrap();
+        assert_eq!(serde_json::from_str::<workspaces::Workspaces>(&text).unwrap(), all, "{s}");
+    });
+    feed(&["\u{1b}[32mok\u{1b}[0m 10%\r20%\u{8}\n\u{1b}]0;title\u{7}next\u{1b}(B\n"], |s| {
+        runs::last_lines(&runs::written(s), 3);
+    });
+    feed(&["lance-moi le workspace boutique"], |s| {
+        workspaces::found(s, "Boutique");
+    });
+}
+#[test]
 fn codes_in_pictures() {
     let mut d = Dice(0x9E37_79B9_7F4A_7C15);
     let good = qr::code("https://a.example/?q=1").unwrap();
