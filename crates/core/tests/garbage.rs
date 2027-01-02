@@ -341,3 +341,53 @@ fn answers_of_an_ai() {
     });
     feed(&[r#"{"service":"other","address":"https://a.example/v1","key":"abcdefgh"}"#], |t| drop(Access::read(t.as_bytes())));
 }
+
+#[test]
+fn what_an_ai_writes() {
+    use marks::{Block, Mark};
+    let sound = |r: &marks::Rich| {
+        let units: Vec<u16> = r.text.encode_utf16().collect();
+        for (at, m) in &r.marks {
+            assert!(at.start < at.end, "{r:?}");
+            assert!(String::from_utf16(&units[at.start as usize..at.end as usize]).is_ok(), "cut in half: {r:?}");
+            if let Mark::Link(l) = m {
+                let low = l.to_lowercase();
+                assert!(low.starts_with("http://") || low.starts_with("https://"), "{l}");
+            }
+        }
+    };
+    let seeds = [
+        "# A **b *c* d** `e` [f](https://g.org/h_(i)) ![j](http://k.org) https://l.org.\n- m\n  - ***n***\n1. o\n> p\n\n| q | r |\n|---|---|\n| 1 \\| 2 | 😀 |\n---\n```rust\nfn s() {}\n```\nt_u_v __w__",
+        "**😀*a*b***c****\n~~~\n\\*\\`\n\n* * *\n+ [x] <https://a.org>",
+    ];
+    feed(&seeds, |t| {
+        for coming in [false, true] {
+            for b in marks::read(t, coming) {
+                match b {
+                    Block::Text(r) | Block::Head(_, r) | Block::Quote(r) | Block::Item { text: r, .. } => sound(&r),
+                    Block::Code { .. } | Block::Rule => {}
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn conversations() {
+    let seed = r#"{"id":3,"title":"a","made":1,"used":2,"kept":false,"turns":[{"who":"user","parts":[{"picture":1},{"text":"a"}],"at":1,"state":"whole"},{"who":"model","parts":[{"text":"b"}],"at":2,"state":{"failed":{"fault":"large","said":"c"}},"size":9}]}"#;
+    feed(&[seed], |t| {
+        let Ok(mut c) = serde_json::from_str::<chat::Chat>(t) else { return };
+        c.settle();
+        let _ = (c.size(), c.shows_pictures(), c.ask(String::new(), |_| None), chat::hurdle(&c, t, 2, None));
+        let mut all = chat::Chats::new(chat::Index::rebuild([&c].into_iter()));
+        all.show(c.id, |_| Some(c.clone()));
+        let _ = (all.say(t, 2, 5), all.take_back(), chat::title(t));
+    });
+    feed(&[r#"{"chats":[{"id":3,"title":"a","made":1,"used":2,"kept":true}],"left":{"chat":3,"at":9,"session":"b"},"last":3}"#], |t| {
+        if let Ok(i) = serde_json::from_str::<chat::Index>(t) {
+            let mut all = chat::Chats::new(i);
+            all.arrive(10, "b", Some(900), |_| None);
+            let _ = all.old(1 << 40, Some(30));
+        }
+    });
+}
