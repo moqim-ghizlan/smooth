@@ -2,7 +2,7 @@
 //! a missing entry in the list annoys more than one that nobody looks at.
 
 /// How a key begins, and how long it is at least. Services give theirs a beginning of their own so that they can be found.
-const KEYS: [(&str, usize); 24] = [
+const KEYS: [(&str, usize); 25] = [
     ("ghp_", 40),
     ("gho_", 40),
     ("ghu_", 40),
@@ -26,6 +26,7 @@ const KEYS: [(&str, usize); 24] = [
     ("npm_", 36),
     ("pypi-", 50),
     ("AIza", 39),
+    ("AQ.", 40),
     ("AGE-SECRET-KEY-1", 60),
 ];
 /// The last words of a name that is given to a secret.
@@ -120,6 +121,8 @@ mod tests {
             made("sk_live_", 24),
             made("xoxb-", 40),
             made("AIza", 35),
+            made("AQ.Ab8", 47),
+            made("sk-ant-api03-", 90),
             format!("{}IOSFODNN7ABCDEFG", "AKIA"),
             format!("  {signed}\n"),
             format!("Authorization: Bearer {}", made("", 32)),

@@ -286,3 +286,58 @@ fn codes_in_pictures() {
         drop(qr_find::read(&qr_find::Gray { w, h, light: &light }));
     }
 }
+
+#[test]
+fn answers_of_an_ai() {
+    use ai::{Access, Ask, Event, Failure, Key, Part, Reader, Service, Turn, Who};
+    let key = || Key::given("sk-a7Kq2Zx9Lm4Tb8Wd1Rf6");
+    let streams = [
+        "data: {\"choices\":[{\"delta\":{\"content\":\"zażółć 😀\",\"tool_calls\":[{\"index\":0,\"id\":\"a\",\"function\":{\"name\":\"b\",\"arguments\":\"{\\\"c\\\":1}\"}}]},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":12}}\n\ndata: [DONE]\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"x\"}}\n\ndata: {\"type\":\"content_block_stop\"}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":89}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+        "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"a\"},{\"functionCall\":{\"name\":\"b\",\"args\":{\"c\":1}},\"thoughtSignature\":\"d\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":4}}\r\n\r\n",
+        "data: {\"error\":{\"code\":429,\"message\":\"Quota of sk-a7Kq2Zx9Lm4Tb8Wd1Rf6\",\"status\":\"RESOURCE_EXHAUSTED\"}}\n\n",
+    ];
+    let mut d = Dice(5);
+    feed(&streams, |t| {
+        for s in Service::ALL {
+            let mut r = Reader::new(&Access::new(s, "localhost", key()).unwrap());
+            let mut all = vec![];
+            // Cut anywhere, in the middle of a letter too.
+            let mut left = t.as_bytes();
+            while !left.is_empty() {
+                let (now, rest) = left.split_at((1 + d.roll(60)).min(left.len()));
+                all.extend(r.hear(now));
+                left = rest;
+            }
+            all.extend(r.end());
+            assert!(matches!(all.last(), Some(Event::End(_))) && all.iter().filter(|e| matches!(e, Event::End(_))).count() == 1, "{t}");
+            // What a model has written goes back with the next question.
+            let parts = all.into_iter().filter_map(|e| match e {
+                Event::Call(c) => Some(Part::Call(c)),
+                Event::Thought(t) => Some(Part::Thought(t)),
+                Event::Text(t) => Some(Part::Text(t)),
+                _ => None,
+            });
+            let ask = Ask { turns: vec![Turn { who: Who::Model, parts: parts.collect() }], ..Default::default() };
+            assert!(ai::question(&Access::new(s, "localhost", key()).unwrap(), "m", None, &ask).is_ok());
+        }
+    });
+    feed(&[r#"{"error":{"message":"Incorrect key sk-a7Kq2Zx9Lm4Tb8Wd1Rf6 or sk-a****1Rf6","type":"a","code":"b"}}"#, "[{\"error\":\"no…\"}]", "a sk-a7…f6 b"], |t| {
+        assert!(Failure::read(400, t.as_bytes(), key().as_ref()).said.chars().count() <= 300);
+    });
+    feed(
+        &[
+            r#"{"data":[{"id":"a","display_name":"A","max_tokens":5,"capabilities":{"image_input":{"supported":true}}}]}"#,
+            r#"{"models":[{"name":"models/a","inputTokenLimit":5,"supportedGenerationMethods":["generateContent"]}]}"#,
+        ],
+        |t| Service::ALL.into_iter().for_each(|s| drop(ai::read_models(s, t))),
+    );
+    feed(&["https://api.example.com:8443/v1/", "http://[::1]:1234", "localhost:11434"], |t| {
+        if let Ok(b) = ai::base(Service::Other, t) {
+            let here = ["localhost", "127.0.0.1", "[::1]"].iter().any(|h| b.strip_prefix("http://").and_then(|r| r.strip_prefix(h)).is_some_and(|r| r.starts_with([':', '/'])));
+            assert!(b.starts_with("https://") || here, "{t} {b}");
+            assert!(!b.contains(['@', '?', '#', ' ', '\n', '\\']), "{b}");
+        }
+    });
+    feed(&[r#"{"service":"other","address":"https://a.example/v1","key":"abcdefgh"}"#], |t| drop(Access::read(t.as_bytes())));
+}
