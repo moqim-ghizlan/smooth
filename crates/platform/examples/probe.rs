@@ -8,6 +8,9 @@ fn wait(ms: u64) {
     std::thread::sleep(std::time::Duration::from_millis(ms));
 }
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--text-of") {
+        std::process::exit(reading::print_text(&std::env::args().nth(2).unwrap_or_default()));
+    }
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
     }
@@ -128,6 +131,27 @@ fn main() {
                 }
             }
             // Time to switch to Xbox mode and back.
+            // PHRASE="pdf créé en mars 2024 dans D:\work\docs"
+            "find" => {
+                let p = files::phrase(&std::env::var("PHRASE").unwrap_or_default());
+                println!("{p:#?}");
+                let found = files::by_criteria(&p.criteria, 20, &std::sync::atomic::AtomicBool::new(false));
+                println!("{found:#?} {:?}", t.elapsed());
+            }
+            // FILE=C:\a.pdf, and FILTER=1 to ask the filters of Windows first
+            "read" => {
+                let helper = reading::Helper { program: std::env::current_exe().unwrap_or_default(), argument: "--text-of".into() };
+                let helper = std::env::var("FILTER").is_ok().then_some(&helper);
+                let o = reading::Options { agreed: &[], most: smooth_core::reading::MOST, helper, stop: &std::sync::atomic::AtomicBool::new(false) };
+                let path = std::env::var("FILE").unwrap_or_default();
+                println!("{:?}", reading::look(&path));
+                match reading::read(&path, &o) {
+                    Ok(reading::Taken::Doc(d)) => println!("{}", smooth_core::reading::boxed(&[d])),
+                    Ok(reading::Taken::Picture(name, b)) => println!("{name}: PNG, {} bytes", b.len()),
+                    Err(e) => println!("{e:?}"),
+                }
+                println!("{:?}", t.elapsed());
+            }
             "xbox" => {
                 wins::watch_xbox(show("xbox mode"));
                 wait(60000);
