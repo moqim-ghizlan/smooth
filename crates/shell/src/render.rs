@@ -142,6 +142,78 @@ fn known(st: &mut State) {
     st.drafts.insert(Field::AiModel, TextBox::new("large"));
     st.assistant = crate::ai::Shown { ready: true, tail: Some("1Rf6".into()), kept: true, tried: Some(Ok(())), models, ..Default::default() };
 }
+/// Conversations nobody had, and one of them at the point that `name` asks for. `None` if there is no such view.
+fn talk(st: &mut State, name: &str) -> Option<What> {
+    use crate::chat::{Note, PANEL};
+    use smooth_core::ai::{Event, Failure, Fault, Why};
+    const CODE: &str = "Use `chunks`, it gives **slices** and copies nothing:\n\n```rust\nfn main() {\n    let days = [1, 2, 3, 4, 5, 6, 7];\n    for pair in days.chunks(2) {\n        println!(\"{pair:?}\");\n    }\n}\n```\n\n- The last one may be *shorter*\n- `chunks_exact` leaves the rest out\n\nMore is in [the documentation](https://doc.rust-lang.org/std/primitive.slice.html).";
+    known(st);
+    st.cfg.bar.put(Island::Chat, Some(smooth_core::config::Zone::Right));
+    let (now, model) = (os::util::now(), |st: &mut State, images, room| st.assistant.models.iter_mut().for_each(|m| (m.images, m.room) = (images, room)));
+    let c = &mut st.chat.all;
+    for (i, (q, ago)) in [("A cake without eggs", 20), ("Names for a sailing boat", 3), ("Why is the sky dark at night?", 1), ("A walk of two hours near the lake", 0)].into_iter().enumerate() {
+        let (at, turn) = (now - ago * 86_400, i as u64 + 1);
+        c.begin(at);
+        c.say(q, 0, at);
+        c.answer(turn, at);
+        c.hear(turn, &Event::Text("Gladly.".into()), at, true);
+        c.hear(turn, &Event::End(Why::Done), at, true);
+    }
+    let first = c.index.chats.iter().map(|h| h.id).min()?;
+    c.star(first);
+    let last = c.shown().id;
+    c.begin(now);
+    if name == "chat-empty" {
+        c.before = Some(last);
+        return Some(PANEL);
+    }
+    c.say("How do I go through a list two at a time in Rust?", 0, now);
+    c.answer(9, now);
+    let end = |c: &mut smooth_core::chat::Chats, text: &str, how: Event| {
+        c.hear(9, &Event::Text(text.into()), now, true);
+        c.hear(9, &how, now, true);
+    };
+    match name {
+        "chat" => end(c, CODE, Event::End(Why::Done)),
+        "chat-waiting" => {}
+        "chat-coming" => {
+            c.hear(9, &Event::Text(CODE[..150].into()), now, true);
+        }
+        "chat-error" => end(c, "Use `chunks`, it gives", Event::End(Why::Failed(Failure::new(Fault::Offline)))),
+        "chat-stopped" => {
+            c.hear(9, &Event::Text("Use `chunks`, it gives".into()), now, true);
+            c.stop(now, true);
+        }
+        "chat-long" | "chat-full" => {
+            end(c, CODE, Event::End(Why::Done));
+            let size = c.shown().size();
+            model(st, None, Some(if name == "chat-full" { size / 2 } else { size + size / 8 }));
+            st.drafts.insert(Field::Chat, TextBox::new("And three at a time?"));
+        }
+        "chat-picture" => {
+            end(c, CODE, Event::End(Why::Done));
+            model(st, Some(false), None);
+            st.drafts.insert(Field::Chat, TextBox::new("What does this error mean?\nIt only comes\nwith an empty list."));
+            (st.chat.pictures, st.chat.loading) = (vec![1], 1);
+            let picture: Vec<u8> = (0..64u8).flat_map(|i| [90 + i, 140, 220 - 2 * i, 255]).collect();
+            st.chat.looks.insert((smooth_core::chat::DRAFT, 1), Bitmap::new(8, 8, picture));
+        }
+        "chat-cut" => {
+            end(c, CODE, Event::End(Why::Done));
+            st.chat.note = Some(Note::Cut);
+        }
+        "chat-list" | "menu-chat" | "menu-chats" => {
+            st.chat.list = true;
+            match name {
+                "menu-chat" => return Some(What::Menu(Menu::Chat(first))),
+                "menu-chats" => return Some(What::Menu(Menu::ForgetChats)),
+                _ => {}
+            }
+        }
+        _ => return None,
+    }
+    Some(PANEL)
+}
 /// What a timer says at its end.
 fn over(st: &State) -> Toast {
     let note = os::notify::Note { app: smooth_core::APP.into(), aumid: String::new(), title: tr("Time is up").into(), body: smooth_core::i18n::exact(600), source: None, ..st.notes[0].clone() };
@@ -512,6 +584,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.cfg.search.engine, st.cfg.search.apps_as) = (Engine::Own, AppsAs::List);
             What::Settings(Page::Search)
         }
+        _ if name == "chat" || name.starts_with("chat-") || name.starts_with("menu-chat") => talk(st, name)?,
         "settings-key" => {
             known(st);
             What::Settings(Page::Assistant)
