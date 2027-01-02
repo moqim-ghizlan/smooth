@@ -57,6 +57,8 @@ pub enum What {
     Run(u64),
     /// What one would start, before somebody has said yes to it.
     Review,
+    /// The page to make or change one.
+    Edit,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -214,6 +216,8 @@ pub enum Field {
     Find,
     /// The name for the windows that are open.
     Workspace,
+    /// One on the page for a workspace.
+    Edit(crate::edits::Part),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -391,6 +395,8 @@ pub enum Act {
     LoadWorkspace,
     AllowWorkspace,
     SaveWorkspace(u64),
+    /// On the page to make one.
+    Edits(crate::edits::Edit),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -828,6 +834,7 @@ pub struct State {
     /// What one of their steps writes, while it is looked at.
     pub output: Option<Output>,
     pub review: Option<Review>,
+    pub editing: Option<crate::edits::Editing>,
     /// The one whose name is being changed.
     pub renames: Option<String>,
     pub habits: Habits,
@@ -1039,6 +1046,7 @@ impl State {
             runs: vec![],
             output: None,
             review: None,
+            editing: None,
             renames: None,
             habits: Default::default(),
             accounts: vec![],

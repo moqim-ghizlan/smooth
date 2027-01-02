@@ -59,7 +59,7 @@ fn out_of(id: u64, step: u32) -> PathBuf {
     runs::dir().join(format!("{id}-{step}.txt"))
 }
 /// The sum of what it starts, for which somebody has to have said yes.
-fn sum(w: &Workspace) -> String {
+pub fn sum(w: &Workspace) -> String {
     util::sha256(&w.starts())
 }
 /// What a file says that somebody has chosen: one workspace, on its own or as the only one of a list.

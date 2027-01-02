@@ -501,7 +501,9 @@ next, so every way it can go wrong is a test without a single program. `shell/ru
   likely the server of last time, and everything would look fine while showing an old version.
 - A workspace starts only if the sum of its steps is the one somebody has said yes to. So a file from elsewhere is read first, and one that was changed by another program again.
 
-There is no page to make the steps with yet. They are written into a file, as the readme shows, and read from there.
+The page to make one (`edits.rs`) keeps what is in its fields apart from the workspace until *Save*; closed without that, it is still there when the same one is opened again. What is
+written there counts as read, unless the workspace came from elsewhere and nobody has said yes to it: the page only shows a step in short. A step this version does not
+understand can be moved and removed, not changed. A line that looks as if a password is in it gets a warning, never a refusal.
 
 ## Virtual desktops
 

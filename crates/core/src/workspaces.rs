@@ -197,6 +197,14 @@ impl Workspaces {
         }
         done
     }
+    /// Another one like that, under the next name that is free. `None` if there is no room.
+    pub fn copy(&mut self, id: u64) -> Option<String> {
+        let was = self.by_id(id)?.clone();
+        // The number behind it has to fit in as well.
+        let short: String = was.name.chars().take(Self::NAME - 4).collect();
+        let name = (2..).map(|n| format!("{} {n}", short.trim_end())).find(|n| self.get(n).is_none())?;
+        self.keep(Workspace { id: 0, name: name.clone(), ..was }).then_some(name)
+    }
     /// `false` if another one has that name.
     #[must_use]
     pub fn rename(&mut self, from: &str, to: &str) -> bool {
@@ -357,6 +365,17 @@ mod tests {
         assert_eq!(all.get("Shop").unwrap().steps.iter().map(|s| s.id).collect::<Vec<_>>(), [2, 3]);
         let many = Workspace { steps: vec![w.steps[0].clone(); 31], ..starting("Many") };
         assert!(!all.keep(many.clone()) && all.keep(Workspace { steps: many.steps[1..].to_vec(), ..many }));
+    }
+    #[test]
+    fn a_copy_has_a_name_and_a_number_of_its_own() {
+        let mut all = Workspaces::default();
+        assert!(all.keep(Workspace { accepted: "yes".into(), ..starting("Shop") }));
+        assert_eq!((all.copy(1), all.copy(1), all.copy(9)), (Some("Shop 2".into()), Some("Shop 3".into()), None));
+        let (a, b) = (all.by_id(1).unwrap(), all.by_id(2).unwrap());
+        assert!(a.steps == b.steps && a.accepted == b.accepted, "it starts the same things");
+        assert!(all.rename("Shop", &"x".repeat(40)));
+        let long = all.copy(1).unwrap();
+        assert!(long.ends_with("x 2") && all.get(&long).is_some());
     }
     #[test]
     fn a_change_is_all_or_nothing() {

@@ -297,8 +297,10 @@ something, and what you choose there counts at once, also against the mode.
 
 ## Workspaces that start something
 
-`start shop` in Start, and the editor, the servers and the pages of a project are there. There is no page to make the steps with yet: write them into a file, and load
-it with the button at the top of the list of workspaces. *Save…* in the menu of a workspace writes one back into a file, to change it.
+`start shop` in Start, and the editor, the servers and the pages of a project are there. The plus at the top of the list of workspaces makes a new one:
+give it a name and a folder, and add its steps one by one. *Edit* in the menu of a workspace changes it, *Duplicate* makes another one like it.
+
+*Save…* in the same menu writes a workspace into a file, for another computer or for somebody else, and the button beside the plus reads one. Such a file can also be written by hand:
 
 ```json
 {
@@ -323,7 +325,7 @@ it with the button at the top of the list of workspaces. *Save…* in the menu o
 | `pause` | `secs` |
 
 Each step can have a `name`, a `folder` of its own, and `waits`: whether the next one comes only after it. You see all of it before it can start for the first time, and
-again after every change. Load only what you understand: a workspace can do anything you can do.
+again when another program has changed it. What you write on the page yourself needs no such question. Load only what you understand: a workspace can do anything you can do.
 
 *Stop* asks the servers to end, like Ctrl+C. *Close everything* also closes the windows that came with the workspace, as their cross does, and never one that was there
 before or that Smooth is not sure about. Servers go on while Smooth restarts. Their programs never run as administrator; while Smooth itself does, no command is started.

@@ -1387,7 +1387,7 @@ impl App {
                     if here(&self.shown.menu) {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
                     }
@@ -2104,6 +2104,7 @@ impl App {
             Msg::Run(at, news) => self.run_news(at, news),
             Msg::Checked(w, problems) => self.checked(*w, problems),
             Msg::Given(w) => self.given(w.map(|w| *w)),
+            Msg::Chosen(part, path) => self.picked_for(part, path),
             Msg::Output(o) => self.output(o),
             Msg::Found(all) => self.found_runs(all),
             // They may have been switched off while they were read.

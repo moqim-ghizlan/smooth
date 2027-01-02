@@ -263,6 +263,39 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Run(1),
             }
         }
+        "edit-new" | "edit" | "edit-step" | "edit-app" | "edit-problem" => {
+            use crate::edits::{Editing, Part};
+            use smooth_core::edits::texts;
+            use smooth_core::workspaces::Workspace;
+            let now: Workspace = if name == "edit-new" {
+                Workspace::default()
+            } else {
+                serde_json::from_str(
+                    r#"{"id":1,"name":"Shop","folder":"C:\\Projects\\shop","steps":[{"do":"app","target":"code","args":["-n","."],"name":"Editor"},{"do":"run","line":"npm install && npm run dev","lasts":true,"name":"Front end"},
+                    {"do":"run","line":"python manage.py runserver","lasts":true},{"do":"port","port":5173},{"do":"pages","browser":"chrome","urls":["localhost:5173"]}]}"#,
+                )
+                .ok()?
+            };
+            let step = match name {
+                "edit-app" => Some(0),
+                "edit-problem" => Some(1),
+                "edit-step" => Some(2),
+                _ => None,
+            };
+            let mut put = |p, t: &str| drop(st.drafts.insert(Field::Edit(p), TextBox::new(t)));
+            put(Part::Name, &now.name);
+            put(Part::Folder, &now.folder);
+            if let Some(s) = step.map(|n: usize| &now.steps[n]) {
+                let [main, more] = texts(&s.what);
+                put(Part::Main, &main);
+                put(Part::More, &more);
+                put(Part::StepName, &s.name);
+                put(Part::StepFolder, "");
+                st.field = Some(Field::Edit(Part::Main));
+            }
+            st.editing = Some(Editing { was: now.clone(), now, step });
+            What::Edit
+        }
         "calendar" => What::Calendar,
         "month" => {
             st.month = true;

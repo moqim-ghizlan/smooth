@@ -1,4 +1,5 @@
 //! Right-click menus.
+use crate::edits::Edit;
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
@@ -232,7 +233,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())));
             }
             v.extend([
-                i(g::EDIT, tr("Rename"), Act::RenameWorkspace(name.clone())),
+                i(g::EDIT, tr("Edit"), Act::Edits(Edit::Open(w.id))),
+                i(g::TEXT, tr("Rename"), Act::RenameWorkspace(name.clone())),
+                i(g::COPY, tr("Duplicate"), Act::Edits(Edit::Copy(w.id))),
                 i(g::FILE, tr("Save…"), Act::SaveWorkspace(w.id)),
                 None,
                 bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),

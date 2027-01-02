@@ -22,7 +22,7 @@ const LARGE: u64 = 100 << 20;
 const ASKS: f32 = 40.0;
 
 /// What kind of step it is.
-fn sign(s: &Step) -> char {
+pub fn sign(s: &Step) -> char {
     match &s.what {
         Does::App { .. } => g::WINDOW,
         Does::Run { .. } => g::CODE,
@@ -224,6 +224,7 @@ pub fn review(ui: &mut Ui) {
     let clear = !r.problems.iter().any(|p| matches!(p.1, Problem::Unknown | Problem::Hidden));
     if r.accepted {
         last(tr("Try again"), Kind::Primary, Act::RunWorkspace(r.workspace.id, true));
+        last(tr("Edit"), Kind::Normal, Act::Edits(crate::edits::Edit::Open(r.workspace.id)));
     } else if clear {
         last(tr("Allow"), Kind::Primary, Act::AllowWorkspace);
     }
@@ -309,6 +310,6 @@ mod tests {
         st.review = Some(Review { workspace: w.clone(), problems: vec![(1, Problem::Hidden)], accepted: false });
         assert_eq!(buttons(&st), ["Close", "Cancel"]);
         st.review = Some(Review { workspace: w, problems: vec![(1, Problem::Folder("C:\\Shop".into()))], accepted: true });
-        assert_eq!(buttons(&st), ["Close", "Try again", "Cancel"]);
+        assert_eq!(buttons(&st), ["Close", "Try again", "Edit", "Cancel"]);
     }
 }

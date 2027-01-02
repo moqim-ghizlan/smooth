@@ -56,6 +56,8 @@ pub enum Msg {
     Checked(Box<smooth_core::workspaces::Workspace>, Vec<(u32, smooth_core::steps::Problem)>),
     /// The one from a file, if there was one in it.
     Given(Option<Box<smooth_core::workspaces::Workspace>>),
+    /// A folder or a program for that field of the page for workspaces.
+    Chosen(crate::edits::Part, String),
     Output(Output),
     /// What an earlier copy of us has started.
     Found(crate::runs::Found),

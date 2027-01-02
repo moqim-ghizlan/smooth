@@ -5,6 +5,7 @@ mod ask;
 mod clips;
 mod corners;
 mod drop;
+mod edits;
 mod guard;
 mod icons;
 mod input;

@@ -1,6 +1,7 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
 pub mod clips;
+pub mod edits;
 pub mod home;
 pub mod marks;
 pub mod menu;
@@ -74,6 +75,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Weather => tr("Weather").into(),
         What::Workspaces => tr("Workspaces").into(),
         What::Run(id) => st.live(*id).map_or(String::new(), |l| l.workspace.name.clone()),
+        What::Edit => tr("Workspaces").into(),
         What::Review => st.review.as_ref().map_or(String::new(), |r| r.workspace.name.clone()),
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
@@ -124,6 +126,7 @@ pub fn topics(w: &What) -> u32 {
         What::Update => UPDATE | VIEW,
         What::Workspaces => EDIT | VIEW | ICONS,
         What::Run(_) | What::Review => VIEW,
+        What::Edit => EDIT | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
@@ -201,6 +204,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Edit => (format!("edit{:?}", st.editing.as_ref().and_then(|e| e.step)), String::new()),
         What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
@@ -223,6 +227,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Workspaces => workspaces::size(st, ctx),
         What::Run(id) => runs::size(st, ctx, *id),
         What::Review => runs::review_size(st, sh, ctx),
+        What::Edit => edits::size(st, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
@@ -272,6 +277,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Workspaces => workspaces::draw(ui),
         What::Run(id) => runs::draw(ui, *id),
         What::Review => runs::review(ui),
+        What::Edit => edits::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
@@ -305,6 +311,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Workspaces => workspaces::body(ui),
         What::Run(id) => runs::body(ui, *id),
         What::Review => runs::review_body(ui),
+        What::Edit => edits::body(ui),
         What::Menu(m) => menu::body(ui, m),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
