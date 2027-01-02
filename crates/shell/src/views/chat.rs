@@ -377,7 +377,7 @@ fn verb(d: Deal) -> (char, &'static str) {
     }
 }
 /// Why a command should be read twice. That there is no reason is never said, as it would not be true.
-fn warning(w: Warning) -> &'static str {
+pub fn warning(w: Warning) -> &'static str {
     match w {
         Warning::Ruins => tr("Can make this computer unusable"),
         Warning::DeletesAll => tr("Deletes files and folders with all that is in them"),

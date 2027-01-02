@@ -94,7 +94,7 @@ fn put_back(wanted: &[Target], open: &[(isize, String, u32)]) -> Outcome {
 
 impl App {
     /// The windows on this desktop that have a place on the bar, from the front to the back.
-    fn on_this_desktop(&self) -> Vec<(isize, String, u32)> {
+    pub fn on_this_desktop(&self) -> Vec<(isize, String, u32)> {
         let st = &self.st;
         let seen = st.wins.iter().filter(|w| !wins::elsewhere(w.hwnd));
         seen.filter_map(|w| Some((w.hwnd, st.owner.get(&w.hwnd).filter(|id| !st.cfg.bar.hidden_apps.contains(id))?.clone(), w.pid))).collect()
@@ -120,14 +120,16 @@ impl App {
             self.keep_windows(&name);
         }
     }
+    /// Where a window is now. One that fills the whole screen has no place.
+    pub fn place_of(&self, h: isize, app: &str) -> Option<Place> {
+        let s = wins::stand(h).filter(|s| !s.full)?;
+        let (room, screen) = (room(s.monitor)?, self.st.displays.iter().find(|d| d.monitor == s.monitor)?);
+        Some(Place { app: app.into(), screen: screen.key.clone(), at: workspaces::share(s.seen, room), maximized: s.maximized && !s.minimized, minimized: s.minimized })
+    }
     pub fn keep_windows(&mut self, name: &str) {
         let raised = wins::elevated(std::process::id());
-        let mut windows = vec![];
-        for (h, app, pid) in self.on_this_desktop() {
-            let Some(s) = wins::stand(h).filter(|s| !s.full && (raised || !wins::elevated(pid))) else { continue };
-            let (Some(room), Some(screen)) = (room(s.monitor), self.st.displays.iter().find(|d| d.monitor == s.monitor)) else { continue };
-            windows.push(Place { app, screen: screen.key.clone(), at: workspaces::share(s.seen, room), maximized: s.maximized && !s.minimized, minimized: s.minimized });
-        }
+        let all = self.on_this_desktop().into_iter().filter(|w| raised || !wins::elevated(w.2));
+        let windows: Vec<Place> = all.filter_map(|(h, app, _)| self.place_of(h, &app)).collect();
         if windows.is_empty() {
             return self.say(tr("Workspaces"), tr("No windows"));
         }

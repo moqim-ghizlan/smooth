@@ -73,6 +73,7 @@ pub fn stands(w: &What) -> Option<&'static str> {
     Some(match w {
         What::Settings(_) => "settings",
         What::Edit => "edit",
+        What::Clone => "clone",
         What::Workspaces => "workspaces",
         What::Run(_) => "run",
         What::Review => "review",
@@ -88,7 +89,7 @@ pub fn stood(st: &State, w: &What) -> Option<Stood> {
 pub fn least(w: &What) -> (f32, f32) {
     match w {
         What::Settings(_) => (680.0, 440.0),
-        What::Edit => (420.0, 400.0),
+        What::Edit | What::Clone => (420.0, 400.0),
         What::Widget(Island::Chat) => (340.0, 360.0),
         _ => (380.0, 280.0),
     }
@@ -156,7 +157,7 @@ fn popover_anchor(st: &State, w: &What, grow: (f32, f32)) -> (f32, f32) {
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Edit)
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Edit | What::Clone)
 }
 
 /// Room around the bar for its shadow, for magnified apps and for the light where the pointer calls it.

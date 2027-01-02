@@ -2,6 +2,7 @@
 pub mod bar;
 pub mod chat;
 pub mod clips;
+mod clone;
 pub mod edits;
 pub mod home;
 pub mod marks;
@@ -77,7 +78,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Weather => tr("Weather").into(),
         What::Workspaces => tr("Workspaces").into(),
         What::Run(id) => st.live(*id).map_or(String::new(), |l| l.workspace.name.clone()),
-        What::Edit => tr("Workspaces").into(),
+        What::Edit | What::Clone => tr("Workspaces").into(),
         What::Review => st.review.as_ref().map_or(String::new(), |r| r.workspace.name.clone()),
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
@@ -132,7 +133,7 @@ pub fn topics(w: &What) -> u32 {
         What::Update => UPDATE | VIEW,
         What::Workspaces => EDIT | VIEW | ICONS,
         What::Run(_) | What::Review => VIEW,
-        What::Edit => EDIT | VIEW,
+        What::Edit | What::Clone => EDIT | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
@@ -212,6 +213,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         What::Widget(I::Chat) => ("chat".into(), if st.chat.list { "list".into() } else { st.chat.all.shown().id.to_string() }),
         What::Edit => (format!("edit{:?}", st.editing.as_ref().and_then(|e| e.step)), String::new()),
+        What::Clone => (st.cloning.as_ref().map_or(String::new(), |c| format!("clone{:?}{}{}{}", c.open.as_ref().map(|o| o.0), c.reads, c.looking, c.page)), String::new()),
         What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
@@ -224,7 +226,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     let Some((wide, high)) = crate::overlay::stood(st, w).and_then(|s| s.size) else { return own };
     let least = crate::overlay::least(w);
     // The fields of a step do not scroll.
-    let low = if *w == What::Edit && edits::in_step(st) { own.1 } else { least.1 };
+    let low = if *w == What::Edit && edits::in_step(st) || *w == What::Clone && clone::in_step(st) { own.1 } else { least.1 };
     (wide.max(least.0).min(ctx.w - 24.0), high.max(low).min(ctx.h - 24.0))
 }
 fn own_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
@@ -243,6 +245,7 @@ fn own_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Run(id) => runs::size(st, ctx, *id),
         What::Review => runs::review_size(st, sh, ctx),
         What::Edit => edits::size(st, ctx),
+        What::Clone => clone::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(smooth_core::config::Island::Chat) => chat::size(st, ctx),
@@ -294,6 +297,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Run(id) => runs::draw(ui, *id),
         What::Review => runs::review(ui),
         What::Edit => edits::draw(ui),
+        What::Clone => clone::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(smooth_core::config::Island::Chat) => chat::draw(ui),
@@ -329,6 +333,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Run(id) => runs::body(ui, *id),
         What::Review => runs::review_body(ui),
         What::Edit => edits::body(ui),
+        What::Clone => clone::body(ui),
         What::Menu(m) => menu::body(ui, m),
         What::Widget(smooth_core::config::Island::Chat) => chat::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),

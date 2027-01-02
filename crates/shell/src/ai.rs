@@ -192,7 +192,7 @@ impl App {
         self.ai.answer.take_if(|r| r.turn == turn);
     }
     pub fn ai_says(&mut self, turn: u64, e: Event) {
-        if self.ai.hears(turn, &e) {
+        if self.ai.hears(turn, &e) && !self.clone_hears(turn, &e) {
             self.chat_hears(turn, &e);
         }
     }
@@ -302,6 +302,7 @@ impl App {
         self.writer.remove(file(MODELS));
         self.ai.show(&mut self.st);
         self.end_chat();
+        self.clone_moved();
         self.dirty |= topic::VIEW;
     }
 }

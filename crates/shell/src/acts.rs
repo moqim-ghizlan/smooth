@@ -508,6 +508,7 @@ impl App {
             Act::LoadWorkspace => self.load_workspace(),
             Act::AllowWorkspace => self.allow_workspace(),
             Act::Edits(e) => self.edit_workspace(e),
+            Act::Clone(d) => self.do_clone(d),
             Act::SaveWorkspace(id) => self.save_workspace(id),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
@@ -1138,7 +1139,7 @@ impl App {
             Field::FolderName => self.set_field(None),
             Field::Workspace => self.name_workspace(&text),
             Field::Chat => self.do_chat(crate::chat::Do::Send, self.keyboard()),
-            Field::Edit(_) => self.set_field(None),
+            Field::Edit(_) | Field::Clone(_) => self.set_field(None),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

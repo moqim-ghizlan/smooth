@@ -142,6 +142,55 @@ fn known(st: &mut State) {
     st.drafts.insert(Field::AiModel, TextBox::new("large"));
     st.assistant = crate::ai::Shown { ready: true, tail: Some("1Rf6".into()), kept: true, tried: Some(Ok(())), models, ..Default::default() };
 }
+/// As somebody has it in the evening: an editor, two servers, a page, and things of which nobody knows enough.
+pub fn evening() -> crate::clone::Cloning {
+    use smooth_core::clone::{found, opened, Bar, Process, Raw, Window};
+    use smooth_core::workspaces::Place;
+    let window = |app: &str, name: &str, exe: &str, title: &str, pid| {
+        let place = Some(Place { app: app.into(), screen: "a".into(), at: [0.0, 0.0, 0.5, 1.0], maximized: false, minimized: false });
+        Window { app: app.into(), name: name.into(), target: app.into(), exe: exe.into(), title: title.into(), pid, place, ..Default::default() }
+    };
+    let process = |pid, parent, exe: &str, line: &str| Process { pid, parent, since: pid.into(), exe: exe.into(), line: line.into() };
+    let page = |address: &str, others: &[&str]| Bar::Page { address: address.into(), others: others.iter().map(|s| s.to_string()).collect() };
+    let (node, power) = (r"C:\Program Files\nodejs\node.exe", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let npm = r#"node "C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js" run dev"#;
+    let raw = Raw {
+        windows: vec![
+            window("code", "Visual Studio Code", r"C:\Apps\Code.exe", "views.py - shop - Visual Studio Code", 2),
+            window("wt", "Terminal", r"C:\Apps\WindowsTerminal.exe", "Windows PowerShell", 10),
+            Window { bar: page("localhost:5173", &["Django documentation", "Vite", "News", "Weather"]), ..window("chrome", "Google Chrome", r"C:\Apps\chrome.exe", "Shop", 30) },
+            Window { bar: page("https://example.com/orders?token=abc&page=2", &[]), ..window("chrome", "Google Chrome", r"C:\Apps\chrome.exe", "Orders", 30) },
+            window("notepad", "Notepad", r"C:\Windows\notepad.exe", "To do", 31),
+        ],
+        processes: vec![
+            process(10, 1, r"C:\Apps\WindowsTerminal.exe", ""),
+            process(11, 10, power, "powershell.exe"),
+            process(12, 11, node, npm),
+            process(14, 12, node, r#"node "C:\Projects\shop\client\node_modules\vite\bin\vite.js""#),
+            process(15, 10, power, "powershell.exe"),
+            process(16, 15, r"C:\Python\python.exe", "python manage.py runserver 8000"),
+            process(17, 10, power, "powershell.exe"),
+            process(18, 17, r"C:\Apps\stripe.exe", "stripe listen --api-key a7Kq2Zx9Lm4Tb8Wd1Rf6"),
+        ],
+        ports: vec![(5173, 14), (8000, 16)],
+        editors: opened(r#"{"windowsState":{"lastActiveWindow":{"folder":"file:///c%3A/Projects/shop"}}}"#).into_iter().map(|o| ("code".to_string(), o)).collect(),
+    };
+    let there = |p: &str| [r"C:\Projects\shop", r"C:\Projects\shop\manage.py", r"C:\Projects\shop\client", r"C:\Projects\shop\client\package.json"].contains(&p);
+    crate::clone::Cloning { items: found(&raw, &there).items, private: 1, ..Default::default() }
+}
+/// An answer as an AI gives it.
+pub fn answer(c: &crate::clone::Cloning) -> String {
+    let n = |t: &str| c.items.iter().find(|i| i.step.whole().contains(t)).unwrap().step.id;
+    format!(
+        r#"{{"name":"Shop","groups":[{{"name":"Shop","items":[{{"n":{}}},{{"n":{},"name":"Back end"}},{{"n":{},"name":"Front end"}},{{"n":{}}}]}},{{"name":"Orders","items":[{{"n":{}}}]}}],"out":[{}]}}"#,
+        n("code"),
+        n("manage.py"),
+        n("npm"),
+        n("5173"),
+        n("orders"),
+        n("notepad")
+    )
+}
 /// Conversations nobody had, and one of them at the point that `name` asks for. `None` if there is no such view.
 fn talk(st: &mut State, name: &str) -> Option<What> {
     use crate::chat::{Note, PANEL};
@@ -417,6 +466,34 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 "menu-end-run" => What::Menu(Menu::EndRun(1)),
                 _ => What::Run(1),
             }
+        }
+        "clone" | "clone-look" | "clone-empty" | "clone-step" | "clone-sorted" | "clone-sent" => {
+            use crate::edits::Part;
+            use smooth_core::clone::sort;
+            known(st);
+            let mut c = evening();
+            match name {
+                "clone-look" => c = crate::clone::Cloning { looking: true, ..Default::default() },
+                "clone-empty" => c = crate::clone::Cloning { typed: "figma".into(), missing: vec!["figma".into()], ..Default::default() },
+                "clone-sent" => c.reads = true,
+                "clone-sorted" => {
+                    let s = sort::read(&answer(&c), &c.items)?;
+                    c.before = Some(c.items.clone());
+                    sort::apply(&mut c.items, &s);
+                }
+                "clone-step" => {
+                    let s = c.items.iter().find(|i| i.port == Some(8000))?.step.clone();
+                    let [main, _] = smooth_core::edits::texts(&s.what);
+                    for (p, t) in [(Part::Main, main.as_str()), (Part::StepName, "Back end"), (Part::StepFolder, s.folder.as_deref().unwrap_or_default())] {
+                        st.drafts.insert(Field::Clone(p), TextBox::new(t));
+                    }
+                    c.open = Some((s.id, s));
+                }
+                _ => {}
+            }
+            st.drafts.insert(Field::Clone(Part::Name), TextBox::new("Shop"));
+            st.cloning = Some(c);
+            What::Clone
         }
         "edit-new" | "edit" | "edit-step" | "edit-app" | "edit-problem" => {
             use crate::edits::{Editing, Part};

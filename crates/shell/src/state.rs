@@ -59,6 +59,8 @@ pub enum What {
     Review,
     /// The page to make or change one.
     Edit,
+    /// The page to make one out of what is open.
+    Clone,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -247,6 +249,8 @@ pub enum Field {
     Chat,
     /// One on the page for a workspace.
     Edit(crate::edits::Part),
+    /// The same on the page with what is open.
+    Clone(crate::edits::Part),
 }
 impl Field {
     /// What is typed here is never copied out and never read aloud, whether it can be seen or not.
@@ -432,6 +436,7 @@ pub enum Act {
     SaveWorkspace(u64),
     /// On the page to make one.
     Edits(crate::edits::Edit),
+    Clone(crate::clone::Do),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -882,6 +887,7 @@ pub struct State {
     pub output: Option<Output>,
     pub review: Option<Review>,
     pub editing: Option<crate::edits::Editing>,
+    pub cloning: Option<crate::clone::Cloning>,
     /// The one whose name is being changed.
     pub renames: Option<String>,
     pub habits: Habits,
@@ -1094,6 +1100,7 @@ impl State {
             output: None,
             review: None,
             editing: None,
+            cloning: None,
             renames: None,
             habits: Default::default(),
             accounts: vec![],
