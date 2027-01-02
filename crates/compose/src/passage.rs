@@ -107,10 +107,19 @@ impl Passage {
     }
     /// In front of which unit somebody points.
     pub fn at(&self, x: f32, y: f32) -> u32 {
+        let (at, behind) = self.hit(x, y);
+        at + behind
+    }
+    /// At which unit somebody points, on whichever half of it.
+    pub fn over(&self, x: f32, y: f32) -> u32 {
+        self.hit(x, y).0
+    }
+    /// The unit at a point, and how many there are to its end if that is nearer.
+    fn hit(&self, x: f32, y: f32) -> (u32, u32) {
         let (mut trail, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
         match unsafe { self.layout.HitTestPoint(x, y, &mut trail, &mut inside, &mut m) } {
-            Ok(()) => m.textPosition + if trail.as_bool() { m.length } else { 0 },
-            Err(_) => 0,
+            Ok(()) => (m.textPosition, if trail.as_bool() { m.length } else { 0 }),
+            Err(_) => (0, 0),
         }
     }
     /// The unit every line begins with.
@@ -188,6 +197,9 @@ mod tests {
         assert!(p.height >= high * lines.len() as f32 * 0.9);
         assert_eq!(p.boxes(0..27).len(), p.lines().iter().filter(|l| **l < 27).count());
         assert!(p.boxes(5..5).is_empty() && p.boxes(900..950).is_empty());
+        // The right half of a letter is before the next one, and still that letter.
+        let b = p.boxes(1..2)[0];
+        assert_eq!((p.at(b.right() - 1.0, b.cy()), p.over(b.right() - 1.0, b.cy())), (2, 1));
         Ok(())
     }
     #[test]

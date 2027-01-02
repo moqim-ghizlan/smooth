@@ -310,6 +310,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let star = if kept { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
             vec![i(star.0, star.1, Act::Chat(Do::Star(*id))), None, bad(g::DELETE, tr("Delete"), Act::Chat(Do::Forget(*id)))]
         }
+        Menu::Words => vec![i(g::COPY, tr("Copy"), Act::Chat(Do::CopyWords)), i(g::CHAT, tr("Ask the AI"), Act::Chat(Do::AskWords))],
         Menu::ForgetChats => {
             vec![says(QUESTION, tr("Delete all conversations?").into()), None, bad(g::DELETE, tr("Delete"), Act::Chat(Do::ForgetAll)), i(g::CLOSE, tr("Cancel"), Act::None)]
         }

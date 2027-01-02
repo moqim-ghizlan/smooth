@@ -130,6 +130,8 @@ pub enum Menu {
     /// One conversation with the AI, and the question before all of them go.
     Chat(u64),
     ForgetChats,
+    /// What can be done with what is selected in the messages.
+    Words,
     /// The drives the disk island can be about.
     Drive,
     /// The network adapters to measure.

@@ -9,6 +9,7 @@ use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
 use crate::ui::{g, Role};
 use crate::uia::Ask;
+use crate::views::chat::picked;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
@@ -24,6 +25,9 @@ use smooth_platform::{apps, audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+mod words;
+pub use words::Taps;
 
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
@@ -48,6 +52,16 @@ pub enum Grab {
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
     Text(Field, Slot),
+    /// The text of messages.
+    Words {
+        win: isize,
+        slot: Slot,
+        /// What was pressed on: a link opens if nothing was selected.
+        place: Option<Place>,
+        button: Button,
+        from: (f32, f32),
+        moved: bool,
+    },
     /// A list by the mark at its edge, and how far down the mark.
     Scroll(Slot, f32),
     /// An app being moved along the bar, by its picture.
@@ -296,6 +310,7 @@ impl App {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, (x, y), true);
             }
+            Grab::Words { .. } => self.pull_words(n, (x, y)),
             Grab::Scroll(slot, d) => {
                 let (slot, d) = (*slot, *d);
                 self.scroll_to(n, slot, y - d);
@@ -425,6 +440,7 @@ impl App {
         }
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         self.point_at_tray(n, hit, at);
+        win::text_cursor(hit.zip(at).is_some_and(|((_, slot, place), at)| self.over_text(n, slot, place, at)));
         if hit == self.hover {
             if let (true, Some(at)) = (over_apps, at) {
                 self.screens[n].lens_to(at);
@@ -455,7 +471,6 @@ impl App {
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
-        win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         // Pointing chooses in the switcher only after the cursor has moved.
         if self.panel() == Some(&What::Switcher) && self.switch_cursor.is_none() {
             let over = spot.as_ref().and_then(|s| window_of(&s.act));
@@ -716,6 +731,9 @@ impl App {
             self.grab = Grab::Scroll(slot, d);
             return self.scroll_to(n, slot, y - d);
         }
+        if self.press_words(n, slot, place, button, (x, y)) {
+            return;
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             if button == Button::Left && self.in_panel(n, slot) {
                 return self.hold_panel(n, slot, (x, y), (0, 0));
@@ -933,6 +951,7 @@ impl App {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
             }
+            Grab::Words { slot, place, moved, button: b, .. } => self.drop_words(n, slot, place, (x, y), (!moved && b == button).then_some(b)),
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Start { win, .. } => {
@@ -967,6 +986,11 @@ impl App {
                 if let Some(n) = self.index(win) {
                     self.squeeze(n, slot, false);
                     self.feel(n, slot, place, None);
+                }
+            }
+            Grab::Words { win, slot, place, .. } => {
+                if let Some(n) = self.index(win) {
+                    self.drop_words(n, slot, place, (0.0, 0.0), None);
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
@@ -2286,7 +2310,10 @@ impl App {
         let Some((win, from, on)) = self.finger.as_ref().filter(|f| f.finger.resting()).map(|f| (f.win, f.from, f.on)) else { return };
         let Some(n) = self.index(win) else { return };
         let menu = match on {
-            Some((slot, place)) => self.is_island(n, slot) || place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| !matches!(s.alt, Act::None)),
+            Some((slot, place)) => {
+                let alt = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| !matches!(s.alt, Act::None));
+                self.is_island(n, slot) || alt || self.words_at(n, slot, place, self.screens[n].desktop_point(from.0, from.1)).is_some_and(|at| picked::over(&self.st, at))
+            }
             None => {
                 let (x, y) = self.screens[n].desktop_point(from.0, from.1);
                 self.screens[n].on_band(&self.st, x, y)

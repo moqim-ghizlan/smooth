@@ -139,6 +139,8 @@ pub enum Tick {
     ChatSave,
     /// What is on a card was there long enough to be seen.
     ChatCard,
+    /// Somebody selects text at the edge of a conversation, which goes on scrolling.
+    Words,
     /// A command of an AI has been running for a while.
     Commands,
     /// The picture of a screenshot reaches the pill.
@@ -381,6 +383,8 @@ pub struct App {
     pub opened: Option<((i32, i32), Instant)>,
     /// Where and when a panel was taken hold of.
     pub held: Option<((i32, i32), Instant)>,
+    /// The last clicks on the text of messages.
+    pub words: crate::input::Taps,
     /// A panel that stays open comes back when Start or the switcher, which has taken its place, is gone.
     kept: Option<Panel>,
     /// The screen the windows to choose from were gathered for.
@@ -629,6 +633,7 @@ impl App {
             switch_cursor: None,
             opened: None,
             held: None,
+            words: Default::default(),
             kept: None,
             switch_on: 0,
             finger: None,
@@ -1141,6 +1146,7 @@ impl App {
             Tick::Chat => self.dirty |= topic::CHAT,
             Tick::ChatSave => self.save_chats(),
             Tick::ChatCard => self.card_ripe(),
+            Tick::Words => self.scroll_words(),
             Tick::Commands => self.watch_commands(),
             Tick::Land => self.land(),
             Tick::Banner => {
