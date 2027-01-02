@@ -61,7 +61,6 @@ pub enum Unasked {
     NoModel,
     /// One answer after the other.
     Busy,
-    Failed(Failure),
 }
 
 /// Holds the key. Everything in here is private, so that it cannot get anywhere else.
@@ -131,8 +130,8 @@ fn listen(r: Request, access: &Access, stop: &Stop, mut hear: impl FnMut(Event))
         }
     });
     let end = match sent {
-        Err(Trouble::Long) => vec![Event::End(Why::Long)],
         Ok(()) => reader.end(),
+        Err(Trouble::Long) => vec![Event::End(Why::Long)],
         Err(t) => failure(t, access).map(|f| Event::End(Why::Failed(f))).into_iter().collect(),
     };
     if !over {
@@ -143,8 +142,8 @@ fn listen(r: Request, access: &Access, stop: &Stop, mut hear: impl FnMut(Event))
 fn failure(t: Trouble, access: &Access) -> Option<Failure> {
     match t {
         Trouble::Stopped => None,
-        Trouble::Long => Some(Failure::new(Fault::Strange)),
         Trouble::Refused(code, body) => Some(Failure::read(code, &body, access.key())),
+        Trouble::Long => Some(Failure::new(Fault::Strange)),
         Trouble::Lost(code) => Some(Failure { fault: Fault::Offline, said: format!("WinHTTP {code}") }),
     }
 }
@@ -166,7 +165,8 @@ fn look(access: &Access, stop: &Stop) -> Option<Result<Vec<Model>, Failure>> {
 
 impl App {
     /// Ask the AI. The answer comes as `Msg::Ai` with this number, and ends with `Event::End`. Nothing is tried twice by itself.
-    pub fn ask_ai(&mut self, ask: &Ask) -> Result<u64, Unasked> {
+    /// `ask` is called on another thread, as pictures have to be read for it and take a while to write down.
+    pub fn ask_ai(&mut self, ask: impl FnOnce() -> Ask + Send + 'static) -> Result<u64, Unasked> {
         let cfg = &self.st.cfg.assistant;
         let access = self.ai.access(cfg).ok_or(Unasked::NotReady)?;
         if cfg.model.is_empty() {
@@ -177,11 +177,14 @@ impl App {
         }
         // How long an answer may get, if the service has told.
         let most = self.st.assistant.models.iter().find(|m| m.id == cfg.model).and_then(|m| m.answer);
-        let r = ai::question(&access, &cfg.model, most, ask).map_err(Unasked::Failed)?;
+        let model = cfg.model.clone();
         let (turn, stop) = self.ai.next();
         self.ai.answer = Some(Running { turn, stop: stop.clone() });
         let link = self.link.clone();
-        util::thread("ai", move || listen(r, &access, &stop, |e| link.send(Msg::Ai(turn, e))));
+        util::thread("ai", move || match ai::question(&access, &model, most, &ask()) {
+            Ok(r) => listen(r, &access, &stop, |e| link.send(Msg::Ai(turn, e))),
+            Err(f) => link.send(Msg::Ai(turn, Event::End(Why::Failed(f)))),
+        });
         Ok(turn)
     }
     /// Nothing of that answer is heard any more, not even its end.

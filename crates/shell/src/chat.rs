@@ -394,7 +394,7 @@ impl App {
             self.after(Tick::ChatSave, soon);
         }
     }
-    /// The bytes of the pictures of a conversation, for a question.
+    /// The bytes of the pictures of a conversation, before they go somewhere else.
     fn load_pictures(&mut self, id: u64) {
         let Some(c) = self.st.chat.all.get(id) else { return };
         let missing: Vec<u32> = c.turns.iter().flat_map(Said::pictures).filter(|n| !self.talk.bytes.contains_key(&(id, *n))).collect();
@@ -473,13 +473,13 @@ impl App {
     /// Ask the last question of the conversation on the screen.
     fn ask_chat(&mut self) {
         let (id, now) = (self.st.chat.all.shown().id, util::now());
-        self.load_pictures(id);
-        let ask = self.st.chat.all.shown().ask(system(self.st.today()), |n| self.talk.bytes.get(&(id, n)).cloned());
-        let asked = self.ask_ai(&ask);
+        let (chat, system, keeps) = (self.st.chat.all.shown().clone(), system(self.st.today()), self.talk.keeps);
+        let held: HashMap<u32, Arc<[u8]>> = self.talk.bytes.iter().filter(|(k, _)| k.0 == id).map(|(k, b)| (k.1, b.clone())).collect();
+        let picture = move |n| held.get(&n).cloned().or_else(|| keeps.then(|| read_picture(id, n)).flatten().map(Arc::from));
+        let asked = self.ask_ai(move || chat.ask(system, picture));
         let all = &mut self.st.chat.all;
         match asked {
             Ok(turn) => all.answer(turn, now),
-            Err(Unasked::Failed(f)) => all.fail(f, now),
             Err(Unasked::NotReady) => all.fail(Failure::new(Fault::Key), now),
             Err(Unasked::NoModel) => all.fail(Failure::new(Fault::Unknown), now),
             // Something else is being answered; the question stays, and can be asked again.
