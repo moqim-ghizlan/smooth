@@ -102,6 +102,8 @@ pub enum Trouble {
     Refused(u32, Vec<u8>),
     /// The number of the error: of WinHTTP if it is above 12000, or of Windows.
     Lost(u32),
+    /// More came than anybody can want.
+    Long,
 }
 impl From<Error> for Trouble {
     fn from(e: Error) -> Trouble {
@@ -248,6 +250,8 @@ pub fn send(req: Request, stop: &Stop, mut hear: impl FnMut(&[u8])) -> std::resu
     const ERROR: usize = 64 << 10;
     /// Some models think for minutes before the first word.
     const PATIENCE: i32 = 180_000;
+    /// Around each word a service wraps some hundred bytes, so this is far more than any model writes, and still fits into memory.
+    const ANSWER: usize = 256 << 20;
     const WRONG: Trouble = Trouble::Lost(ERROR_INVALID_PARAMETER.0);
     let wide: Vec<u16> = req.url.encode_utf16().collect();
     // A line break would begin another header.
@@ -329,8 +333,8 @@ pub fn send(req: Request, stop: &Stop, mut hear: impl FnMut(&[u8])) -> std::resu
                 return Ok(());
             }
             all += b.len();
-            if all > LIMIT {
-                return Err(Trouble::Lost(ERROR_FILE_TOO_LARGE.0));
+            if all > ANSWER {
+                return Err(Trouble::Long);
             }
             hear(b);
         }

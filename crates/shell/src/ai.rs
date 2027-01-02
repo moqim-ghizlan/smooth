@@ -131,6 +131,7 @@ fn listen(r: Request, access: &Access, stop: &Stop, mut hear: impl FnMut(Event))
         }
     });
     let end = match sent {
+        Err(Trouble::Long) => vec![Event::End(Why::Long)],
         Ok(()) => reader.end(),
         Err(t) => failure(t, access).map(|f| Event::End(Why::Failed(f))).into_iter().collect(),
     };
@@ -142,6 +143,7 @@ fn listen(r: Request, access: &Access, stop: &Stop, mut hear: impl FnMut(Event))
 fn failure(t: Trouble, access: &Access) -> Option<Failure> {
     match t {
         Trouble::Stopped => None,
+        Trouble::Long => Some(Failure::new(Fault::Strange)),
         Trouble::Refused(code, body) => Some(Failure::read(code, &body, access.key())),
         Trouble::Lost(code) => Some(Failure { fault: Fault::Offline, said: format!("WinHTTP {code}") }),
     }
