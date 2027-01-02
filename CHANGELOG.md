@@ -13,6 +13,11 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### Screen time
+
+- An app can have a limit per day: click it in the panel. When its time is up the pill says so, once. Nothing is closed, and nothing is said during
+  a game, while you share your screen or under Do not disturb. A browser counts as one app, whatever you do in it.
+
 ### Calendar
 
 - Events of your own can come back: `Gym every Monday 6pm`, `Rent every month on the 5th`, `Sport chaque lundi 18h`. Every day, week, month or

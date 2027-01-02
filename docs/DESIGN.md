@@ -570,6 +570,14 @@ so they also outlive an update and a restart. The sound at the end is the alarm 
 and one that was slept through is still told while its event has not begun. An event only gets a button to join when its text holds an `https` address
 of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
 
+## Limits for apps
+
+An app can have a limit per day in `config.toml`, as it is a choice and not a measurement. `App::screen_time` is the only place where time is added, so
+it also sees when a limit is passed: the time before is below it and the time after is not (`store::passed`). Nothing has to be written down to tell
+only once. What is told waits for the minute of the clock, and for the end of a game, of Do not disturb and of a shared screen: how long somebody has
+played is nobody else's business. Nothing is ever closed or hidden. Only the app in front counts, only while somebody is at the computer, and a browser
+is one app whatever is open in it.
+
 ## Meters
 
 One thread measures the computer, and only while a meter or its panel can be seen: every two seconds for the bar, every second for a panel, every
