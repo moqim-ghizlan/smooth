@@ -348,6 +348,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
+        Island::Chat => tr("Chat"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
@@ -510,7 +511,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
-        Page::Assistant => &["assistant.service", "assistant.address", "assistant.model"],
+        Page::Assistant => &["assistant.service", "assistant.address", "assistant.model", "chat.new_after", "chat.keep"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.not_from", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -795,7 +796,13 @@ fn islands(l: &mut List) {
             return;
         }
         l.section(tr("On the bar of this screen"));
-        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
+        let there = |i: &Island| match i {
+            Island::Pill => false,
+            Island::Tray => cfg.bar.has_tray(),
+            Island::Chat => st.assistant.ready,
+            _ => true,
+        };
+        for i in cfg.bar.islands().filter(there) {
             let (on, key) = (cfg.bar.is_on(i, &key) && !cfg.hides(i), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
                 c.show_again(i);
@@ -838,6 +845,8 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
+            // Without a key there is no chat.
+            Island::Chat if !st.assistant.ready => {}
             _ => {
                 let sub = hidden(cfg, i).unwrap_or_else(|| l.room(i).into());
                 l.pick(island_name(i), &sub, &places)
@@ -1462,7 +1471,37 @@ fn assistant(l: &mut List) {
     }
     // The list is not always there, and not every model is on it.
     l.field(tr("Model"), "", Field::AiModel, "");
+    if now.ready {
+        chats(l);
+    }
     l.note(key_stays());
+}
+
+fn chats(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.section(tr("Chat"));
+    l.button(tr("Chat"), "", tr("Open"), Act::Open(crate::chat::PANEL));
+    let there = cfg.bar.zone(Island::Chat).is_some() && !cfg.hides(Island::Chat);
+    let show = move |c: &mut Config| {
+        c.show_again(Island::Chat);
+        c.bar.put(Island::Chat, (!there).then_some(Zone::Right));
+    };
+    l.switch(tr("Show this island"), "", there, Act::Set(Rc::new(show)));
+    let after = [15, 30, 60].map(|m| smooth_core::i18n::span(i64::from(m) * 60));
+    l.pick(
+        tr("New conversation after"),
+        tr("Counted from when the chat was closed"),
+        picks!(cfg.chat.new_after, chat.new_after; after[0].as_str() => 15, after[1].as_str() => 30, after[2].as_str() => 60, tr("Never") => 0),
+    );
+    // Where Windows cannot encrypt, nothing is written down, whatever is chosen.
+    let passing = st.assistant.tail.is_some() && !st.assistant.kept || st.chat.passing && cfg.chat.keep != KeepChats::Not;
+    l.pick(
+        tr("Keep conversations"),
+        if passing { tr("Stays only until Smooth ends") } else { "" },
+        picks!(cfg.chat.keep, chat.keep; tr("Always") => KeepChats::Always, tr("1 month") => KeepChats::Month, tr("Until Smooth ends") => KeepChats::Not),
+    );
+    l.button(tr("Conversations"), "", tr("Clear everything"), Act::Open(What::Menu(Menu::ForgetChats)));
 }
 
 fn feeds(l: &mut List) {
@@ -1633,6 +1672,7 @@ mod tests {
             "ai.sources",
             "ai.accounts",
             "screen_time.limits",
+            "chat.large",
             "modes.active",
             "modes.list",
         ];

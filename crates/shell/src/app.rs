@@ -133,6 +133,9 @@ pub enum Tick {
     Activation,
     /// Put what was chosen where the user was writing.
     Paste,
+    /// More of an answer has come than is shown, and than is written down.
+    Chat,
+    ChatSave,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// Does a banner that was put away have to come back?
@@ -335,7 +338,8 @@ pub struct App {
     next_track: Option<media::Track>,
     pub unsaved: Unsaved,
     pub ai: crate::ai::Gate,
-    writer: store::Writer,
+    pub talk: crate::chat::Talk,
+    pub writer: store::Writer,
     lister: wins::Lister,
     icon_retries: smooth_core::icons::Retries,
     walls: HashMap<isize, Rc<Bitmap>>,
@@ -582,6 +586,7 @@ impl App {
             next_track: None,
             unsaved: Unsaved::default(),
             ai,
+            talk: Default::default(),
             writer,
             lister: wins::Lister::default(),
             icon_retries: Default::default(),
@@ -787,6 +792,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.watch_chat();
         if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
@@ -795,6 +801,9 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+            if self.chat_painted() {
+                self.refresh(topic::CHAT);
+            }
             if self.renew_tip() {
                 self.refresh(topic::VIEW);
             }
@@ -1101,6 +1110,8 @@ impl App {
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Tick::Paste => self.go_on_pasting(),
+            Tick::Chat => self.dirty |= topic::CHAT,
+            Tick::ChatSave => self.save_chats(),
             Tick::Land => self.land(),
             Tick::Banner => {
                 if self.banner.missed() {
@@ -2220,12 +2231,15 @@ impl App {
                 // Which programs start is not for a file to say that may come from somebody else, nor who is told what is asked.
                 self.set(|c| {
                     let general = smooth_core::config::General { welcomed: c.general.welcomed, ..new.general.clone() };
-                    *c = Config { general, tools: std::mem::take(&mut c.tools), assistant: std::mem::take(&mut c.assistant), ..*new };
+                    // Nor for how long conversations are kept.
+                    *c = Config { general, chat: std::mem::take(&mut c.chat), tools: std::mem::take(&mut c.tools), assistant: std::mem::take(&mut c.assistant), ..*new };
                 });
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
             Msg::Ai(turn, e) => self.ai_says(turn, e),
+            Msg::ChatPicture(p) => self.chat_picture(p),
+            Msg::ChatLook(id, n, p) => self.chat_look(id, n, p),
             Msg::AiModels(turn, r) => self.ai_models(turn, r),
             Msg::Drives(d) => {
                 if self.st.drives != d {
@@ -3186,6 +3200,7 @@ impl App {
             }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Chat) => self.set_field(Some(Field::Chat)),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -4111,6 +4126,9 @@ impl App {
     }
     /// The same for a file that could not be written on the other thread.
     fn not_saved(&mut self, path: &Path) {
+        if self.chat_not_saved(path) {
+            return;
+        }
         let u = &mut self.unsaved;
         match path.file_name().and_then(|n| n.to_str()) {
             Some(CONFIG) => u.config = true,
@@ -4128,6 +4146,7 @@ impl App {
     /// Save, and wait for the disk: the program or the computer may be gone in a moment.
     pub fn save_now(&mut self) {
         self.save();
+        self.save_chats();
         self.writer.finish();
     }
 

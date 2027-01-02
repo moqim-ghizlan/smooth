@@ -87,7 +87,7 @@ fn reach(st: &State, monitor: isize, slot: Slot, act: &Act) -> Option<Reach> {
             [w] => Some(Reach::Window(w.hwnd)),
             _ => Some(Reach::Panel(What::Windows(id.clone()))),
         },
-        (Slot::Bar(_), Act::Toggle(w @ What::Widget(Island::Apps))) => Some(Reach::Panel(w.clone())),
+        (Slot::Bar(_), Act::Toggle(w @ What::Widget(Island::Apps | Island::Chat))) => Some(Reach::Panel(w.clone())),
         (Slot::Bar(_), Act::ShowDesktop) => Some(Reach::Desktop),
         (Slot::Pop, Act::Window(w)) | (Slot::Bar(_) | Slot::Pop, Act::One(_, w)) => Some(Reach::Window(*w)),
         _ => None,
@@ -100,6 +100,8 @@ enum Goal {
     Pin(Option<String>),
     Open(String),
     Bin,
+    /// Next to what is being written to the AI.
+    Chat,
 }
 
 /// A finger, and what it came down on.
@@ -276,7 +278,7 @@ impl App {
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
-                self.place_caret(n, slot, f, x, true);
+                self.place_caret(n, slot, f, (x, y), true);
             }
             Grab::Scroll(slot, d) => {
                 let (slot, d) = (*slot, *d);
@@ -744,7 +746,7 @@ impl App {
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
-                self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
+                self.place_caret(n, slot, *f, (x, y), win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
             }
             _ => {
@@ -1102,6 +1104,9 @@ impl App {
     }
     /// A list was moved, and nothing else has changed.
     fn rests(&mut self) {
+        if self.chat_scrolled() {
+            self.dirty |= topic::CHAT;
+        }
         if crate::uia::listening() {
             self.later(Tick::Rested, 100);
         }
@@ -1267,6 +1272,7 @@ impl App {
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Find),
             What::Workspaces => Some(Field::Workspace),
+            What::Widget(Island::Chat) if !self.st.chat.list => Some(Field::Chat),
             _ => None,
         }
     }
@@ -1305,9 +1311,12 @@ impl App {
         }
         self.dirty |= topic::EDIT;
     }
-    fn place_caret(&mut self, n: usize, slot: Slot, f: Field, x: f32, select: bool) {
+    fn place_caret(&mut self, n: usize, slot: Slot, f: Field, (x, y): (f32, f32), select: bool) {
         if self.composing() {
             self.cancel_ime();
+        }
+        if f == Field::Chat {
+            return self.point_in_chat(n, slot, (x, y), select);
         }
         let Some((r, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.offset(s.rect.x, 0.0), q))) else { return };
         let sh = self.gfx.shared.clone();
@@ -1382,6 +1391,10 @@ impl App {
                 let t = self.st.drafts.entry(f).or_default();
                 let had_preedit = t.composing();
                 let changed = !s.is_empty() || (had_preedit && live_field(f));
+                if f == Field::Chat && !s.is_empty() {
+                    t.end_preedit();
+                    return self.write_chat(&s);
+                }
                 t.commit_preedit(&s);
                 self.dirty |= topic::EDIT;
                 if changed {
@@ -1420,6 +1433,9 @@ impl App {
         }
         let Some(f) = self.st.field else { return };
         self.show_focus(None);
+        if f == Field::Chat {
+            return self.write_chat(c.encode_utf8(&mut [0; 4]));
+        }
         self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
         self.dirty |= topic::EDIT;
         self.edited(f);
@@ -1436,6 +1452,7 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Chat => self.chat_edited(),
             _ => {}
         }
     }
@@ -1464,6 +1481,7 @@ impl App {
         let letters = self.shown.menu.as_ref().is_some_and(|m| m.what == What::Menu(Menu::Letters));
         let searching = self.panel() == Some(&What::Start) && !self.st.query(Field::Search).trim().is_empty();
         match k {
+            _ if self.chat_key(k, ctrl, shift) => return,
             VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN if ctrl && !menu && self.move_tile(k) => return,
             VK_ESCAPE if menu => return self.leave_menu(),
             VK_ESCAPE if self.st.start_folder.is_some() => {
@@ -2261,6 +2279,7 @@ impl App {
                 self.dropping = true;
                 self.point(n, Some((x, y)));
                 drop::hint(self.goal(n, x, y, load).map(|g| match g {
+                    Goal::Chat => Hint { does: Does::Copy, text: tr("Send to chat").into() },
                     Goal::Bin => Hint { does: Does::Move, text: tr("Recycle Bin").into() },
                     Goal::Pin(_) => Hint { does: Does::Link, text: tr("Pin to the bar").into() },
                     Goal::Open(id) => Hint { does: Does::Copy, text: tr("Open with {}").replace("{}", &self.st.app_name(&id)) },
@@ -2284,6 +2303,9 @@ impl App {
     fn goal(&self, n: usize, x: f32, y: f32, load: Load) -> Option<Goal> {
         let (slot, place) = self.screens[n].hit(&self.st, x, y)?;
         let files = matches!(load, Load::Files | Load::Programs);
+        if matches!(load, Load::Files | Load::Pictures | Load::Text) && self.screens[n].surface(slot).is_some_and(|s| matches!(s.what, What::Widget(Island::Chat) | What::Island(Island::Chat))) {
+            return Some(Goal::Chat);
+        }
         let on = place.and_then(|p| self.screens[n].spot(slot, p)).map(|s| &s.0.act);
         if files && matches!(on, Some(Act::Url(to)) if to == crate::views::bar::BIN) {
             return Some(Goal::Bin);
@@ -2314,6 +2336,10 @@ impl App {
             self.goal(n, x, y, load)
         });
         self.dragged(h, load, None);
+        if goal == Some(Goal::Chat) {
+            self.cancel(Tick::Unhover);
+            return self.chat_gets(self.index(h).map_or(self.st.monitor, |n| self.screens[n].m.id), files, pictures, text);
+        }
         match goal.filter(|_| !files.is_empty()) {
             Some(Goal::Bin) => return self.recycle(files),
             Some(Goal::Open(id)) => return self.open_files(id, files),
@@ -2322,7 +2348,7 @@ impl App {
                 util::thread("shortcuts", move || link.send(Msg::Dropped(files.iter().map(|f| apps::shortcut(f)).collect(), after)));
                 return self.later(Tick::Unhover, 350);
             }
-            None => {}
+            Some(Goal::Chat) | None => {}
         }
         if !files.is_empty() {
             self.keep(StashKind::Files(files));

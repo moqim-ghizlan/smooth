@@ -38,6 +38,11 @@ pub mod g {
     pub const CLOSE: char = '\u{E711}';
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
+    pub const CHAT: char = '\u{E8BD}';
+    pub const LIST: char = '\u{E700}';
+    pub const SEND: char = '\u{E74A}';
+    pub const WIDER: char = '\u{E740}';
+    pub const NARROWER: char = '\u{E73F}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
     pub const UP: char = '\u{E70E}';
@@ -255,6 +260,8 @@ pub struct Out {
     pub verse: Option<(Rect, String, TextStyle)>,
     /// What belongs in the middle of the scrolled part.
     pub centre: Option<Rect>,
+    /// The scrolled part is read from its end, as a conversation is.
+    pub end: bool,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }

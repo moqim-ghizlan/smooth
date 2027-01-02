@@ -84,6 +84,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::AiService(_)
             | Act::AiModel(_)
             | Act::ForgetKey
+            | Act::Chat(crate::chat::Do::Star(_) | crate::chat::Do::Forget(_) | crate::chat::Do::ForgetAll)
             | Act::Hush(..)
             | Act::Only(_)
             | Act::RestartExplorer
@@ -812,6 +813,7 @@ impl App {
                 self.dirty |= topic::VIEW | topic::EDIT;
             }
             Act::TryKey => self.try_key(),
+            Act::Chat(d) => self.do_chat(d, at),
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {
@@ -1124,6 +1126,7 @@ impl App {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
             Field::Workspace => self.name_workspace(&text),
+            Field::Chat => self.do_chat(crate::chat::Do::Send, self.keyboard()),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

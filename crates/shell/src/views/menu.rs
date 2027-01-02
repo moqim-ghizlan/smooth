@@ -1,4 +1,5 @@
 //! Right-click menus.
+use crate::chat::Do;
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
@@ -275,6 +276,14 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let does = next.map_or(Act::ForgetKey, Act::AiService);
             vec![says(QUESTION, tr("Forget this key?").into()), None, bad(g::DELETE, tr("Forget"), does), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
+        Menu::Chat(id) => {
+            let kept = st.chat.all.index.get(*id).is_some_and(|h| h.kept);
+            let star = if kept { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
+            vec![i(star.0, star.1, Act::Chat(Do::Star(*id))), None, bad(g::DELETE, tr("Delete"), Act::Chat(Do::Forget(*id)))]
+        }
+        Menu::ForgetChats => {
+            vec![says(QUESTION, tr("Delete all conversations?").into()), None, bad(g::DELETE, tr("Delete"), Act::Chat(Do::ForgetAll)), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
         Menu::System => {
             let tools = ["Installed apps", "Power options", "Event Viewer", "About this PC", "Device Manager", "Network connections", "Disk Management", "Computer Management"];
             let mut v: Vec<_> = tools.into_iter().filter_map(search::tool).map(|(glyph, label, act)| i(glyph, label, act)).collect();
@@ -451,6 +460,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 StashKind::Text(_) if x.color().is_some() => v.extend(x.color().into_iter().flat_map(|c| [c.css_rgb(), c.css_hsl()]).map(|t| i(g::COPY, &t, Act::Copy(t.clone())))),
                 StashKind::Text(_) if x.link().is_some() => v.extend(x.link().map(|l| i(g::GLOBE, tr("Open link"), Act::Url(l.into())))),
                 StashKind::Image(p) => {
+                    if st.assistant.ready {
+                        v.push(i(g::CHAT, tr("Send to chat"), Act::Chat(Do::Take(p.clone()))));
+                    }
                     v.extend([i(g::WINDOW, tr("Open"), Act::Url(p.clone())), i(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]);
                     if st.reads == Some(true) {
                         v.push(i(g::TEXT, tr("Copy the text in it"), Act::Words(p.clone())));

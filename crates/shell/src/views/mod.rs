@@ -1,5 +1,6 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
+pub mod chat;
 pub mod clips;
 pub mod home;
 pub mod marks;
@@ -53,6 +54,7 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    pub const CHAT: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -82,6 +84,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(Menu::EndApp(_)) => tr("End task").into(),
         What::Menu(Menu::Reset(p)) => settings::reset(*p).0.into(),
         What::Menu(Menu::ForgetKey(_)) => tr("Forget this key?").into(),
+        What::Menu(Menu::ForgetChats) => tr("Delete all conversations?").into(),
         What::Menu(Menu::Keyboard) => tr("Keyboard language").into(),
         What::Menu(Menu::Desktops) => tr("Virtual desktops").into(),
         What::Menu(_) => tr("Menu").into(),
@@ -108,6 +111,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Network) => TRAFFIC,
         What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
+        What::Island(I::Chat) => CHAT | VIEW,
+        What::Widget(I::Chat) => CHAT | EDIT | VIEW,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
@@ -198,6 +203,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Widget(I::Chat) => ("chat".into(), if st.chat.list { "list".into() } else { st.chat.all.shown().id.to_string() }),
         What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
@@ -220,6 +226,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Workspaces => workspaces::size(st, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
+        What::Widget(smooth_core::config::Island::Chat) => chat::size(st, ctx),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
@@ -267,6 +274,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Workspaces => workspaces::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
+        What::Widget(smooth_core::config::Island::Chat) => chat::draw(ui),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Note => note::draw(ui),
@@ -297,6 +305,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Update => update::body(ui),
         What::Workspaces => workspaces::body(ui),
         What::Menu(m) => menu::body(ui, m),
+        What::Widget(smooth_core::config::Island::Chat) => chat::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }

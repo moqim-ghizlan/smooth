@@ -221,6 +221,7 @@ pub enum Island {
     Disk,
     Network,
     Ai,
+    Chat,
     Github,
     ScreenTime,
     Wallpaper,
@@ -240,6 +241,7 @@ impl Island {
         Island::Disk,
         Island::Network,
         Island::Ai,
+        Island::Chat,
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
@@ -335,6 +337,7 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub assistant: Assistant,
+    pub chat: ChatCfg,
     pub modes: Modes,
     pub screen_time: ScreenTimeCfg,
     pub corners: Corners,
@@ -351,6 +354,32 @@ pub struct Assistant {
     pub address: String,
     /// Empty until somebody chooses one. None is chosen for them: some cost many times as much as others.
     pub model: String,
+}
+
+choice!(
+    /// How long the conversations with an AI stay. `Not`: only until Smooth ends.
+    KeepChats { Always, Month, Not }
+);
+/// The conversations with the AI of `Assistant`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatCfg {
+    /// After so many minutes away from it, it opens with a new conversation. 0: never.
+    pub new_after: u32,
+    pub keep: KeepChats,
+    /// The bigger of its two sizes.
+    pub large: bool,
+}
+impl Default for ChatCfg {
+    fn default() -> Self {
+        Self { new_after: 15, keep: KeepChats::Always, large: false }
+    }
+}
+impl ChatCfg {
+    /// The same in seconds, as `chat::opens` wants it.
+    pub fn wait(&self) -> Option<i64> {
+        (self.new_after > 0).then_some(i64::from(self.new_after) * 60)
+    }
 }
 
 /// What somebody wants to have different for a while, under a name. It lies on top of the settings and never changes them,
@@ -1592,6 +1621,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             assistant: section(&t, "assistant"),
+            chat: section(&t, "chat"),
             modes: section(&t, "modes"),
             screen_time: section(&t, "screen_time"),
             corners: section(&t, "corners"),
@@ -2317,6 +2347,9 @@ mod tests {
         assert_eq!(Config::parse(&c.text().unwrap()).assistant, c.assistant);
         let c = Config::parse("[assistant]\nservice = \"somebody\"\nmodel = \"x\"\nkey = \"never read\"\n");
         assert_eq!(c.assistant, Assistant { model: "x".into(), ..Default::default() });
+        assert_eq!((c.chat.wait(), c.bar.zone(Island::Chat)), (Some(900), None), "its island is there when somebody wants it");
+        let c = Config::parse("[chat]\nnew_after = 0\nkeep = \"not\"\n");
+        assert_eq!((c.chat.wait(), c.chat.keep), (None, KeepChats::Not));
         assert!(!c.text().unwrap().contains("never read"), "there is no place for a key");
     }
 }

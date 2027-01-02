@@ -3,6 +3,7 @@ mod acts;
 mod ai;
 mod app;
 mod ask;
+mod chat;
 mod clips;
 mod corners;
 mod drop;

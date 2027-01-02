@@ -116,6 +116,9 @@ pub enum Menu {
     Model,
     /// The question before the key for the AI goes, and the service that takes the place of its own, if there is one.
     ForgetKey(Option<smooth_core::ai::Service>),
+    /// One conversation with the AI, and the question before all of them go.
+    Chat(u64),
+    ForgetChats,
     /// The drives the disk island can be about.
     Drive,
     /// The network adapters to measure.
@@ -229,6 +232,8 @@ pub enum Field {
     AiKey,
     AiAddress,
     AiModel,
+    /// A message to the AI, over several lines.
+    Chat,
 }
 impl Field {
     /// What is typed here is never copied out and never read aloud, whether it can be seen or not.
@@ -477,6 +482,7 @@ pub enum Act {
     ShowKey,
     /// See whether the service answers, or stop waiting for that.
     TryKey,
+    Chat(crate::chat::Do),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -573,6 +579,8 @@ pub enum To {
     Event(Option<String>),
     /// The time of an app that was in front as long as its limit.
     Limit(String),
+    /// The conversation in which an answer has come.
+    Chat(u64),
     /// The address in a QR code. Only its button opens it, as it is too easy to click the message without reading it.
     Link(String),
 }
@@ -886,6 +894,7 @@ pub struct State {
     pub told_on: Option<isize>,
     pub claude_ready: bool,
     pub assistant: crate::ai::Shown,
+    pub chat: crate::chat::Shown,
     pub autostart: bool,
     /// This is the copy that `--install` made.
     pub installed: bool,
@@ -1061,6 +1070,7 @@ impl State {
             wifi_ask: None,
             wifi_show: false,
             assistant: Default::default(),
+            chat: Default::default(),
             wifi_open: None,
             wifi_forget: None,
             switch: vec![],
@@ -1332,7 +1342,7 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !self.cfg.hides(*i))
+        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !self.cfg.hides(*i) && (*i != Island::Chat || self.assistant.ready))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

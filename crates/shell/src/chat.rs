@@ -1,0 +1,885 @@
+//! The chat with an AI: what is asked, where the answer goes, and what of it is kept. Which conversation opens and what belongs to a
+//! question is decided in `core::chat`. Nothing is sent before somebody presses Send, and nothing an answer says is ever done.
+use crate::acts::At;
+use crate::ai::Unasked;
+use crate::app::{file, App, Tick};
+use crate::jobs::Msg;
+use crate::overlay::Slot;
+use crate::state::*;
+use crate::surface::Page as Sheet;
+use crate::views::chat::{written, Laid};
+use crate::views::topic;
+use smooth_compose::Bitmap;
+use smooth_core::ai::{Event, Failure, Fault, Model};
+use smooth_core::chat::{self, number, room, weight, Chat, Chats, Heard, Hurdle, Index, Piece, Room, Said, DRAFT, PICTURES};
+use smooth_core::config::{Island, KeepChats};
+use smooth_core::date::Date;
+use smooth_core::edit::{Row, TextBox};
+use smooth_core::i18n::tr;
+use smooth_core::store;
+use smooth_platform::clipboard::{self, Clip};
+use smooth_platform::image::{self, Pixels};
+use smooth_platform::{util, vault};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+pub const PANEL: What = What::Widget(Island::Chat);
+/// The folder with a file for each conversation, and a folder for its pictures.
+const FOLDER: &str = "chats";
+const INDEX: &str = "index.json";
+/// So many characters fit in one message: a long log, but not a whole book by mistake.
+const LONG: usize = 50_000;
+/// While an answer comes, it is painted again after so many milliseconds, and written down after so many.
+const PAINT: u64 = 100;
+const SAVE: u64 = 10_000;
+/// The longer side of a picture that is sent, and of the small one that is shown.
+const SIDE: u32 = 1600;
+const LOOK: u32 = 320;
+/// More than that is taken by no service.
+const HEAVY: usize = 3_500_000;
+
+/// What the views see of it.
+#[derive(Default)]
+pub struct Shown {
+    pub all: Chats,
+    /// The pictures next to what is being written, by their numbers under `DRAFT`.
+    pub pictures: Vec<u32>,
+    /// So many more are on their way.
+    pub loading: usize,
+    /// Small ones, by their conversation and number.
+    pub looks: HashMap<(u64, u32), Rc<Bitmap>>,
+    /// The list of the conversations is in the place of one.
+    pub list: bool,
+    /// The end of the conversation is out of sight.
+    pub away: bool,
+    /// Nothing is written down, so it is there until Smooth ends.
+    pub passing: bool,
+    pub note: Option<Note>,
+    /// What was copied last: the number of the message, and of the piece of code in it.
+    pub copied: Option<(usize, Option<usize>)>,
+    /// How far the field is scrolled.
+    pub top: Cell<f32>,
+    pub laid: RefCell<Laid>,
+}
+/// Something about what is being written, until it is changed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Note {
+    /// The end of it did not fit.
+    Cut,
+    Unread,
+    Many,
+}
+/// What can be done in the chat.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    New,
+    Show(u64),
+    List,
+    Large,
+    Star(u64),
+    Forget(u64),
+    ForgetAll,
+    Send,
+    Stop,
+    /// Ask the last question again.
+    Again,
+    /// Take it back into the field.
+    Edit,
+    Copy(usize, Option<usize>, String),
+    /// Take away one of the pictures that were not sent yet.
+    Drop(u32),
+    End,
+    /// Put the picture in that file next to what is being written.
+    Take(String),
+}
+
+impl Shown {
+    /// What was written is not sent for this reason.
+    pub fn hurdle(&self, text: &str, model: Option<&Model>) -> Option<Hurdle> {
+        chat::hurdle(self.all.shown(), text, self.pictures.len(), model)
+    }
+    pub fn room(&self, text: &str, model: Option<&Model>) -> Room {
+        room(self.all.shown().size(), weight(text, self.pictures.len()), model.and_then(|m| m.room))
+    }
+}
+impl State {
+    /// What the service has told of the chosen model, if it ever was asked.
+    pub fn model(&self) -> Option<&Model> {
+        self.assistant.models.iter().find(|m| m.id == self.cfg.assistant.model)
+    }
+    pub fn can_send(&self) -> bool {
+        let (c, text) = (&self.chat, self.draft(Field::Chat));
+        let something = !text.trim().is_empty() || !c.pictures.is_empty();
+        something && c.loading == 0 && self.can_ask() && c.hurdle(text, self.model()).is_none()
+    }
+    fn can_ask(&self) -> bool {
+        self.assistant.ready && !self.cfg.assistant.model.is_empty() && self.chat.all.turn().is_none()
+    }
+}
+
+/// The part of it that is not for the views.
+#[derive(Default)]
+pub struct Talk {
+    /// The files were read. Nobody needs them before the panel opens for the first time.
+    loaded: bool,
+    /// The panel is there.
+    open: bool,
+    session: String,
+    /// Windows can seal here. Without that nothing is written at all.
+    sealed: bool,
+    /// And somebody wants it to be written. Looked at when the panel opens, so that a slip in the settings costs nothing.
+    keeps: bool,
+    bytes: HashMap<(u64, u32), Arc<[u8]>>,
+    /// What is newer than its file.
+    chats: BTreeSet<u64>,
+    pictures: BTreeSet<(u64, u32)>,
+    index: bool,
+    /// The number of the next picture that is not sent yet.
+    next: u32,
+    /// Go to the end of the conversation once it is painted.
+    down: bool,
+    /// Where up and down aim at in the field.
+    goal: Option<f32>,
+}
+
+/// Where a picture comes from.
+pub enum From {
+    File(String),
+    Bytes(Vec<u8>),
+    Pixels(Pixels),
+}
+/// A picture as it is sent, and a small one to look at. To write it anew also takes out what is hidden in it, as the place of a photo.
+fn prepared(from: From) -> Option<(Vec<u8>, Pixels)> {
+    /// Nobody means to send more, and it has to fit into memory.
+    const MOST: u64 = 100 << 20;
+    let small = |p: &Pixels, side: u32| {
+        let k = (side as f32 / p.w.max(p.h).max(1) as f32).min(1.0);
+        p.shrink(((p.w as f32 * k) as u32).max(1), ((p.h as f32 * k) as u32).max(1))
+    };
+    let p = match from {
+        From::File(f) if vault::ours(&f) => image::decode(&vault::read(&f).ok()?, SIDE).ok()?,
+        From::File(f) if std::fs::metadata(&f).is_ok_and(|m| m.is_file() && m.len() <= MOST) => image::load(&f, SIDE).ok()?,
+        From::File(_) => return None,
+        From::Bytes(b) => image::decode(&b, SIDE).ok()?,
+        From::Pixels(p) => small(&p, SIDE),
+    };
+    let png = [SIDE, 1200, 900, 600].into_iter().find_map(|side| image::png(&small(&p, side)).ok().filter(|b| b.len() <= HEAVY))?;
+    Some((png, small(&p, LOOK)))
+}
+
+fn folder() -> PathBuf {
+    file(FOLDER)
+}
+fn chat_file(id: u64) -> PathBuf {
+    folder().join(format!("{id}.json"))
+}
+fn picture_file(id: u64, n: u32) -> PathBuf {
+    folder().join(id.to_string()).join(format!("{n}.png"))
+}
+/// Conversations can be more private than anything else here: sealed, or not on the disk.
+fn sealed(b: Vec<u8>) -> std::io::Result<Vec<u8>> {
+    vault::seal_or_fail(&b)
+}
+/// One that Windows cannot open here any more is left alone, and nobody waits for it.
+fn opens(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|b| vault::unseal_only(b).is_ok())
+}
+fn read_chat(id: u64) -> Option<Chat> {
+    let path = chat_file(id);
+    opens(&path).then(|| store::load_with::<Chat>(&path, vault::unseal_only)).filter(|c| !c.is_empty())
+}
+fn read_picture(id: u64, n: u32) -> Option<Vec<u8>> {
+    vault::unseal_only(std::fs::read(picture_file(id, n)).ok()?).ok()
+}
+/// What the AI is told besides the question. Nothing about whoever asks, or the computer.
+fn system(today: Date) -> String {
+    format!("You answer in the small chat panel of a desktop. Answer briefly and in the language of the user. Simple Markdown is shown. Today is {:04}-{:02}-{:02}.", today.y, today.m, today.d)
+}
+
+impl App {
+    /// The panel has come or gone. Asked before anything is painted, so that no way to do that is missed.
+    pub fn watch_chat(&mut self) {
+        if self.panel() == Some(&PANEL) && !self.st.assistant.ready {
+            self.close(false);
+        }
+        let here = self.panel() == Some(&PANEL);
+        if std::mem::replace(&mut self.talk.open, here) == here {
+            return;
+        }
+        if here {
+            self.chat_comes();
+        } else {
+            self.chat_goes();
+        }
+        self.dirty |= topic::CHAT | topic::EDIT;
+    }
+    fn chat_comes(&mut self) {
+        self.load_chats();
+        self.chats_kept();
+        let (now, keeps) = (util::now(), self.talk.keeps);
+        let c = &mut self.st.chat;
+        c.all.arrive(now, &self.talk.session, self.st.cfg.chat.wait(), |id| keeps.then(|| read_chat(id)).flatten());
+        (c.list, c.away, c.copied, c.note, c.passing) = (false, false, None, None, !keeps);
+        let days = (self.st.cfg.chat.keep == KeepChats::Month).then_some(30);
+        for id in self.st.chat.all.old(now, days) {
+            self.forget_chat(id);
+        }
+        self.st.now = util::local_now();
+        self.turn_to_chat();
+    }
+    fn chat_goes(&mut self) {
+        self.cancel(Tick::Chat);
+        self.st.chat.all.leave(util::now(), &self.talk.session);
+        self.talk.index = true;
+        self.save_chats();
+        self.st.chat.laid = Default::default();
+    }
+    /// Another conversation is on the screen: its pictures are needed, and those of the others are not.
+    fn turn_to_chat(&mut self) {
+        self.save_chats();
+        let c = &mut self.st.chat;
+        (c.list, c.copied) = (false, None);
+        if self.talk.keeps {
+            c.all.close_others();
+            let held = |k: &(u64, u32)| k.0 == DRAFT || c.all.get(k.0).is_some();
+            self.talk.bytes.retain(|k, _| held(k));
+            c.looks.retain(|k, _| held(k));
+        }
+        self.look_at_pictures();
+        self.dirty |= topic::CHAT;
+    }
+    /// Get small pictures for those that are on the screen.
+    fn look_at_pictures(&self) {
+        let c = &self.st.chat;
+        let chat = c.all.shown();
+        let all = chat.turns.iter().flat_map(Said::pictures).map(|n| (chat.id, n)).chain(c.pictures.iter().map(|n| (DRAFT, *n)));
+        let wanted: Vec<_> = all.filter(|k| !c.looks.contains_key(k)).map(|k| (k, self.talk.bytes.get(&k).cloned())).collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let (link, keeps) = (self.link.clone(), self.talk.keeps);
+        util::thread("chat pictures", move || {
+            for ((id, n), bytes) in wanted {
+                let bytes = bytes.or_else(|| keeps.then(|| read_picture(id, n)).flatten().map(Arc::from));
+                if let Some(p) = bytes.and_then(|b| image::decode(&b, LOOK).ok()) {
+                    link.send(Msg::ChatLook(id, n, p));
+                }
+            }
+        });
+    }
+    pub fn chat_look(&mut self, id: u64, n: u32, p: Pixels) {
+        // It may be deleted by now.
+        let there = if id == DRAFT { self.st.chat.pictures.contains(&n) } else { self.st.chat.all.get(id).is_some() };
+        if there {
+            self.st.chat.looks.insert((id, n), Bitmap::new(p.w, p.h, p.bgra));
+            self.dirty |= topic::CHAT;
+        }
+    }
+
+    // The files.
+
+    fn load_chats(&mut self) {
+        if std::mem::replace(&mut self.talk.loaded, true) {
+            return;
+        }
+        let t = &mut self.talk;
+        t.session = util::sign_in();
+        t.sealed = vault::seal_or_fail(b"chat").is_ok();
+        t.keeps = t.sealed;
+        if !t.sealed {
+            return;
+        }
+        let path = folder().join(INDEX);
+        let mut index: Index = if opens(&path) { store::load_with(&path, vault::unseal_only) } else { Index::default() };
+        let names = std::fs::read_dir(folder()).into_iter().flatten().flatten().map(|e| e.file_name());
+        let files: Vec<u64> = names.filter_map(|n| number(n.to_str()?)).collect();
+        index.mend(&files, read_chat);
+        self.st.chat.all = Chats::new(index);
+        // What was being written when Smooth ended.
+        let Some(s) = read_chat(DRAFT).and_then(|c| c.turns.into_iter().next()) else { return };
+        if self.st.draft(Field::Chat).is_empty() {
+            self.st.drafts.insert(Field::Chat, TextBox::new(&s.text()));
+        }
+        for n in s.pictures() {
+            if let Some(b) = read_picture(DRAFT, n) {
+                self.talk.bytes.insert((DRAFT, n), b.into());
+                self.st.chat.pictures.push(n);
+                self.talk.next = self.talk.next.max(n.saturating_add(1));
+            }
+        }
+    }
+    /// The settings may have another wish than when the panel was there last.
+    fn chats_kept(&mut self) {
+        let keeps = self.talk.sealed && self.st.cfg.chat.keep != KeepChats::Not;
+        if std::mem::replace(&mut self.talk.keeps, keeps) == keeps {
+            return;
+        }
+        let id = self.st.chat.all.shown().id;
+        if keeps {
+            // All of it is in memory.
+            self.talk.chats.extend(self.st.chat.all.open().map(|c| c.id).chain([DRAFT]));
+            self.talk.pictures.extend(self.talk.bytes.keys().copied());
+        } else {
+            self.load_pictures(id);
+            self.writer.remove(folder());
+            self.st.chat.all.only_open();
+            self.talk.chats.clear();
+            self.talk.pictures.clear();
+        }
+        self.talk.index = keeps;
+    }
+    /// Write down what is new. It happens on another thread, and there it is sealed.
+    pub fn save_chats(&mut self) {
+        self.cancel(Tick::ChatSave);
+        if !self.talk.loaded {
+            return;
+        }
+        if self.talk.open {
+            // Smooth may end before the panel closes.
+            self.st.chat.all.leave(util::now(), &self.talk.session);
+        }
+        if !self.talk.keeps {
+            return;
+        }
+        // The pictures first: a conversation that names one that is missing would be the worse half.
+        for (id, n) in std::mem::take(&mut self.talk.pictures) {
+            if let Some(b) = self.talk.bytes.get(&(id, n)) {
+                self.writer.write_sealed(picture_file(id, n), b.to_vec(), sealed);
+            }
+        }
+        for id in std::mem::take(&mut self.talk.chats) {
+            let bytes = if id == DRAFT {
+                let parts: Vec<Piece> = self.st.chat.pictures.iter().map(|n| Piece::Picture(*n)).chain([Piece::Text(self.st.draft(Field::Chat).into())]).collect();
+                serde_json::to_vec(&Chat { turns: vec![Said::new(smooth_core::ai::Who::User, parts, util::now())], ..Default::default() })
+            } else {
+                let Some(c) = self.st.chat.all.get(id).filter(|c| !c.is_empty()) else { continue };
+                serde_json::to_vec(c)
+            };
+            if let Ok(b) = bytes {
+                self.writer.write_sealed(chat_file(id), b, sealed);
+            }
+            self.talk.index = true;
+        }
+        if std::mem::take(&mut self.talk.index) {
+            if let Ok(b) = serde_json::to_vec(&self.st.chat.all.index) {
+                self.writer.write_sealed(folder().join(INDEX), b, sealed);
+            }
+        }
+    }
+    /// One of the files could not be written. `true` if it was one of these.
+    pub fn chat_not_saved(&mut self, path: &Path) -> bool {
+        let Ok(p) = path.strip_prefix(folder()) else { return false };
+        let mut names = p.iter().filter_map(|n| n.to_str());
+        match (names.next(), names.next()) {
+            (Some(id), Some(n)) => {
+                let key = id.parse().ok().zip(n.strip_suffix(".png").and_then(|n| n.parse().ok()));
+                self.talk.pictures.extend(key.filter(|k| self.talk.bytes.contains_key(k)));
+            }
+            (Some(INDEX), None) => self.talk.index = true,
+            (Some(n), None) => self.talk.chats.extend(number(n)),
+            _ => {}
+        }
+        if !self.waiting(Tick::ChatSave) {
+            self.after(Tick::ChatSave, 30_000);
+        }
+        true
+    }
+    fn chat_changed(&mut self, id: u64, soon: u64) {
+        self.talk.chats.insert(id);
+        if !self.waiting(Tick::ChatSave) {
+            self.after(Tick::ChatSave, soon);
+        }
+    }
+    /// The bytes of the pictures of a conversation, for a question.
+    fn load_pictures(&mut self, id: u64) {
+        let Some(c) = self.st.chat.all.get(id) else { return };
+        let missing: Vec<u32> = c.turns.iter().flat_map(Said::pictures).filter(|n| !self.talk.bytes.contains_key(&(id, *n))).collect();
+        for n in missing {
+            if let Some(b) = read_picture(id, n) {
+                self.talk.bytes.insert((id, n), b.into());
+            }
+        }
+    }
+    fn forget_chat(&mut self, id: u64) {
+        if let Some(turn) = self.st.chat.all.forget(id, util::now()) {
+            self.stop_ai(turn);
+            self.cancel(Tick::Chat);
+        }
+        self.talk.chats.remove(&id);
+        self.talk.pictures.retain(|k| k.0 != id);
+        self.talk.bytes.retain(|k, _| k.0 != id);
+        self.st.chat.looks.retain(|k, _| k.0 != id);
+        if self.talk.keeps {
+            self.writer.remove(chat_file(id));
+            self.writer.remove(folder().join(id.to_string()));
+        }
+        self.talk.index = true;
+    }
+    fn forget_all_chats(&mut self) {
+        self.load_chats();
+        self.chats_kept();
+        let all: Vec<u64> = self.st.chat.all.index.chats.iter().map(|h| h.id).collect();
+        for id in all {
+            self.forget_chat(id);
+        }
+        if self.talk.sealed {
+            // Also what nobody could read any more. What is being written was not said yet, and stays.
+            self.writer.remove(folder());
+            self.talk.chats.insert(DRAFT);
+            self.talk.pictures.extend(self.st.chat.pictures.iter().map(|n| (DRAFT, *n)));
+        }
+        self.talk.index = true;
+        self.save_chats();
+    }
+
+    // Asking and answering.
+
+    fn send_chat(&mut self) {
+        if !self.st.can_send() {
+            return;
+        }
+        let text = self.st.draft(Field::Chat).to_string();
+        let now = util::now();
+        let c = &mut self.st.chat;
+        let old = std::mem::take(&mut c.pictures);
+        let new = c.all.say(&text, old.len(), now);
+        let id = c.all.shown().id;
+        for (o, n) in old.into_iter().zip(new) {
+            self.move_picture((DRAFT, o), (id, n));
+        }
+        self.st.drafts.insert(Field::Chat, TextBox::default());
+        (self.st.chat.note, self.talk.goal) = (None, None);
+        self.talk.chats.insert(DRAFT);
+        self.dirty |= topic::EDIT;
+        self.ask_chat();
+    }
+    fn move_picture(&mut self, from: (u64, u32), to: (u64, u32)) {
+        if let Some(b) = self.talk.bytes.remove(&from) {
+            self.talk.bytes.insert(to, b);
+            self.talk.pictures.insert(to);
+        }
+        if let Some(l) = self.st.chat.looks.remove(&from) {
+            self.st.chat.looks.insert(to, l);
+        }
+        self.talk.pictures.remove(&from);
+        if self.talk.keeps {
+            self.writer.remove(picture_file(from.0, from.1));
+        }
+    }
+    /// Ask the last question of the conversation on the screen.
+    fn ask_chat(&mut self) {
+        let (id, now) = (self.st.chat.all.shown().id, util::now());
+        self.load_pictures(id);
+        let ask = self.st.chat.all.shown().ask(system(self.st.today()), |n| self.talk.bytes.get(&(id, n)).cloned());
+        let asked = self.ask_ai(&ask);
+        let all = &mut self.st.chat.all;
+        match asked {
+            Ok(turn) => all.answer(turn, now),
+            Err(Unasked::Failed(f)) => all.fail(f, now),
+            Err(Unasked::NotReady) => all.fail(Failure::new(Fault::Key), now),
+            Err(Unasked::NoModel) => all.fail(Failure::new(Fault::Unknown), now),
+            // Something else is being answered; the question stays, and can be asked again.
+            Err(Unasked::Busy) => all.fail(Failure::new(Fault::Limit), now),
+        }
+        (self.st.chat.copied, self.talk.down) = (None, true);
+        self.talk.chats.insert(id);
+        self.save_chats();
+        self.dirty |= topic::CHAT;
+    }
+    /// A piece of the answer, or its end.
+    pub fn chat_hears(&mut self, turn: u64, e: &Event) {
+        let all = &self.st.chat.all;
+        let seen = self.talk.open && !self.st.chat.list && all.busy_here();
+        match self.st.chat.all.hear(turn, e, util::now(), seen) {
+            Heard::Nothing => {}
+            Heard::More(id) => {
+                // A word at a time would be far more often than anybody can read.
+                if seen && !self.waiting(Tick::Chat) {
+                    self.after(Tick::Chat, PAINT);
+                }
+                self.chat_changed(id, SAVE);
+            }
+            Heard::End(id) => {
+                self.cancel(Tick::Chat);
+                self.talk.chats.insert(id);
+                self.save_chats();
+                self.dirty |= topic::CHAT;
+                let Some(s) = self.st.chat.all.get(id).and_then(|c| c.turns.last()).cloned() else { return };
+                let failed = match &s.state {
+                    chat::State::Failed(f) => Some(f.fault.text()),
+                    _ => None,
+                };
+                if seen {
+                    return crate::uia::announce(self, failed.unwrap_or(&s.text()));
+                }
+                // Never what it says: others may be looking at the screen.
+                if !self.quiet() && !smooth_platform::privacy::shared() {
+                    let title = self.st.chat.all.index.get(id).map_or(String::new(), |h| h.title.clone());
+                    self.say_long(failed.unwrap_or(tr("The answer is here")), &title, To::Chat(id));
+                }
+            }
+        }
+    }
+    /// Nothing more comes of the answer, and it must not look as if something did.
+    pub fn end_chat(&mut self) {
+        let here = self.talk.open && self.st.chat.all.busy_here();
+        let Some(turn) = self.st.chat.all.turn() else { return };
+        self.stop_ai(turn);
+        self.cancel(Tick::Chat);
+        if let Some(id) = self.st.chat.all.stop(util::now(), here) {
+            self.talk.chats.insert(id);
+        }
+        self.save_chats();
+        self.dirty |= topic::CHAT;
+    }
+
+    // What can be clicked.
+
+    pub fn do_chat(&mut self, d: Do, at: At) {
+        // The key may have gone since this was offered. Deleting works without one.
+        if !self.st.assistant.ready && !matches!(d, Do::ForgetAll) {
+            return;
+        }
+        self.dirty |= topic::CHAT | topic::EDIT;
+        match d {
+            Do::New => {
+                self.st.chat.all.begin(util::now());
+                self.turn_to_chat();
+                self.set_field(Some(Field::Chat));
+            }
+            Do::Show(id) => {
+                if !self.talk.open {
+                    self.open(PANEL, Some(at.monitor), None);
+                    self.watch_chat();
+                }
+                let keeps = self.talk.keeps;
+                if self.st.chat.all.show(id, |id| keeps.then(|| read_chat(id)).flatten()) {
+                    self.turn_to_chat();
+                } else if keeps && chat_file(id).exists() {
+                    self.say(tr("That did not work"), "");
+                } else {
+                    self.forget_chat(id);
+                    self.save_chats();
+                }
+                self.set_field((!self.st.chat.list).then_some(Field::Chat));
+            }
+            Do::List => {
+                self.st.chat.list ^= true;
+                self.st.now = util::local_now();
+                self.set_field((!self.st.chat.list).then_some(Field::Chat));
+            }
+            Do::Large => {
+                self.set(|c| c.chat.large ^= true);
+                self.talk.down = !self.st.chat.away;
+            }
+            Do::Star(id) => {
+                self.st.chat.all.star(id);
+                self.talk.index = true;
+                if self.st.chat.all.get(id).is_some() {
+                    self.talk.chats.insert(id);
+                }
+                self.save_chats();
+            }
+            Do::Forget(id) => {
+                self.forget_chat(id);
+                self.save_chats();
+            }
+            Do::ForgetAll => self.forget_all_chats(),
+            Do::Send => self.send_chat(),
+            Do::Stop => self.end_chat(),
+            Do::Again => {
+                if self.st.can_ask() && chat::hurdle(self.st.chat.all.shown(), "", 0, self.st.model()).is_none() {
+                    self.ask_chat();
+                }
+            }
+            Do::Edit => self.take_back(),
+            Do::Copy(n, piece, text) => {
+                // The panel stays, and the sign on the button says that it is done.
+                if self.copy(&text) {
+                    self.st.chat.copied = Some((n, piece));
+                }
+            }
+            Do::Drop(n) => {
+                self.st.chat.pictures.retain(|p| *p != n);
+                self.talk.bytes.remove(&(DRAFT, n));
+                self.talk.pictures.remove(&(DRAFT, n));
+                self.st.chat.looks.remove(&(DRAFT, n));
+                self.st.chat.note = None;
+                if self.talk.keeps {
+                    self.writer.remove(picture_file(DRAFT, n));
+                }
+                self.chat_changed(DRAFT, 1000);
+            }
+            Do::End => self.talk.down = true,
+            Do::Take(path) => {
+                self.open(PANEL, Some(at.monitor), None);
+                self.watch_chat();
+                self.add_pictures(vec![From::File(path)]);
+            }
+        }
+    }
+    /// The last question goes back into the field, in front of what is being written there.
+    fn take_back(&mut self) {
+        let id = self.st.chat.all.shown().id;
+        self.load_pictures(id);
+        let Some((text, pictures)) = self.st.chat.all.take_back() else { return };
+        for n in pictures {
+            let new = self.talk.next.max(1);
+            self.talk.next = new + 1;
+            self.move_picture((id, n), (DRAFT, new));
+            self.st.chat.pictures.push(new);
+        }
+        let now = self.st.draft(Field::Chat);
+        let all = if now.trim().is_empty() { text } else { format!("{text}\n{now}") };
+        self.st.drafts.insert(Field::Chat, TextBox::new(&all));
+        if self.st.chat.all.shown().is_empty() {
+            self.talk.chats.remove(&id);
+            if self.talk.keeps {
+                self.writer.remove(chat_file(id));
+            }
+        } else {
+            self.talk.chats.insert(id);
+        }
+        (self.talk.index, self.st.chat.copied) = (true, None);
+        self.talk.chats.insert(DRAFT);
+        self.save_chats();
+        self.set_field(Some(Field::Chat));
+    }
+    /// Put pictures next to what is being written. They are made ready on another thread.
+    pub fn add_pictures(&mut self, mut from: Vec<From>) {
+        let c = &mut self.st.chat;
+        let free = PICTURES.saturating_sub(c.pictures.len() + c.loading);
+        c.note = (from.len() > free).then_some(Note::Many);
+        from.truncate(free);
+        c.loading += from.len();
+        self.dirty |= topic::CHAT;
+        if from.is_empty() {
+            return;
+        }
+        let link = self.link.clone();
+        util::thread("chat pictures", move || {
+            for f in from {
+                link.send(Msg::ChatPicture(prepared(f)));
+            }
+        });
+    }
+    pub fn chat_picture(&mut self, p: Option<(Vec<u8>, Pixels)>) {
+        let c = &mut self.st.chat;
+        c.loading = c.loading.saturating_sub(1);
+        self.dirty |= topic::CHAT;
+        let Some((bytes, look)) = p else {
+            c.note = Some(Note::Unread);
+            return;
+        };
+        let n = self.talk.next.max(1);
+        self.talk.next = n + 1;
+        c.pictures.push(n);
+        c.looks.insert((DRAFT, n), Bitmap::new(look.w, look.h, look.bgra));
+        self.talk.bytes.insert((DRAFT, n), bytes.into());
+        self.talk.pictures.insert((DRAFT, n));
+        self.chat_changed(DRAFT, 1000);
+    }
+    /// Something was dropped on the panel or its island.
+    pub fn chat_gets(&mut self, monitor: isize, files: Vec<String>, pictures: Vec<Vec<u8>>, text: Option<String>) {
+        self.open(PANEL, Some(monitor), None);
+        self.watch_chat();
+        if !files.is_empty() {
+            self.add_pictures(files.into_iter().map(From::File).collect());
+        } else if !pictures.is_empty() {
+            self.add_pictures(pictures.into_iter().map(From::Bytes).collect());
+        } else if let Some(t) = text {
+            self.write_chat(&t);
+        }
+    }
+
+    // The field.
+
+    /// What was typed, pasted or composed comes to the caret, with its lines.
+    pub fn write_chat(&mut self, s: &str) {
+        let all = self.st.drafts.entry(Field::Chat).or_default().insert_lines(s, LONG);
+        self.dirty |= topic::EDIT;
+        self.edited(Field::Chat);
+        if !all {
+            self.st.chat.note = Some(Note::Cut);
+        }
+    }
+    /// The text in the field is another one.
+    pub fn chat_edited(&mut self) {
+        (self.st.chat.note, self.talk.goal) = (None, None);
+        // A crash must not cost what is being written either.
+        self.chat_changed(DRAFT, SAVE / 2);
+    }
+    /// The screen and the surface the panel is on.
+    fn chat_place(&self) -> Option<(usize, Slot)> {
+        let m = self.shown.panel.as_ref().filter(|p| p.what == PANEL)?.monitor;
+        let n = self.screens.iter().position(|s| s.m.id == m)?;
+        let slot = [Slot::Pop, Slot::Sheet, Slot::Bar(Island::Chat)].into_iter().find(|s| self.screens[n].surface(*s).is_some_and(|f| f.what == PANEL))?;
+        Some((n, slot))
+    }
+    /// The caret goes to where somebody points.
+    pub fn point_in_chat(&mut self, n: usize, slot: Slot, (x, y): (f32, f32), select: bool) {
+        let Some((r, _)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(Field::Chat).map(|(r, q)| (r.offset(s.rect.x, s.rect.y), q))) else { return };
+        let Some(t) = self.st.drafts.get_mut(&Field::Chat) else { return };
+        let Some(p) = written(&self.gfx.shared, self.st.rtl, &t.text, r.w) else { return };
+        t.place(chars(&t.text, p.at(x - r.x, y - r.y)), select);
+        self.talk.goal = None;
+        self.dirty |= topic::EDIT;
+    }
+    /// A key while the panel is open; `true` if that was all it was for.
+    pub fn chat_key(&mut self, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+        if self.panel() != Some(&PANEL) || self.shown.menu.is_some() {
+            return false;
+        }
+        let at = self.keyboard();
+        // With Alt it is AltGr, which writes letters on many keyboards.
+        let letter = ctrl && crate::win::held(VK_MENU);
+        let ctrl = ctrl && !letter;
+        match k {
+            VK_ESCAPE if self.st.chat.list => self.do_chat(Do::List, at),
+            VK_N if ctrl => self.do_chat(Do::New, at),
+            VK_PRIOR | VK_NEXT => {
+                let Some((n, slot)) = self.chat_place() else { return true };
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.leaf(cx, &PANEL, k == VK_NEXT));
+                if self.chat_scrolled() {
+                    self.dirty |= topic::CHAT;
+                }
+            }
+            _ if self.st.field != Some(Field::Chat) || self.focus.is_some() => return false,
+            _ if letter => {}
+            VK_RETURN if shift => self.write_chat("\n"),
+            VK_RETURN => self.do_chat(Do::Send, at),
+            VK_UP | VK_DOWN => self.chat_row(if k == VK_UP { Row::Up } else { Row::Down }, shift),
+            VK_HOME | VK_END if !ctrl => self.chat_row(if k == VK_HOME { Row::Start } else { Row::End }, shift),
+            VK_V if ctrl => {
+                let host = self.link_host();
+                if let Some(t) = clipboard::read_text(host) {
+                    self.write_chat(&t);
+                } else if let Some(c) = clipboard::read_picture(host) {
+                    self.add_pictures(match c {
+                        Clip::Files(f) => f.into_iter().map(From::File).collect(),
+                        Clip::Image(p) => vec![From::Pixels(p)],
+                        Clip::Png(b) => vec![From::Bytes(b)],
+                        Clip::Text(_) => vec![],
+                    });
+                }
+            }
+            _ => {
+                self.talk.goal = None;
+                return false;
+            }
+        }
+        true
+    }
+    fn chat_row(&mut self, m: Row, select: bool) {
+        let Some(w) = self.chat_place().and_then(|(n, slot)| self.screens[n].surface(slot)?.page.edit(Field::Chat)).map(|e| e.0.w) else { return };
+        let Some(t) = self.st.drafts.get_mut(&Field::Chat) else { return };
+        let Some(p) = written(&self.gfx.shared, self.st.rtl, &t.text, w) else { return };
+        let text = t.text.clone();
+        let lines = p.lines();
+        let rows: Vec<usize> = lines.iter().map(|u| chars(&text, *u)).collect();
+        // The column stays the same over a short line.
+        let x = self.talk.goal.unwrap_or_else(|| p.caret(units(&text, t.caret)).0);
+        t.go_row(m, &rows, select, |row| {
+            let (_, y, h) = p.caret(lines[row]);
+            chars(&text, p.at(x, y + h / 2.0))
+        });
+        self.talk.goal = matches!(m, Row::Up | Row::Down).then_some(x);
+        self.dirty |= topic::EDIT;
+    }
+
+    // Scrolling.
+
+    /// After something was painted: go to the end if that was asked for. `true` if the button that leads there has to come or go.
+    pub fn chat_painted(&mut self) -> bool {
+        if std::mem::take(&mut self.talk.down) {
+            if let Some((n, slot)) = self.chat_place() {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.show_end(cx, &PANEL));
+            }
+        }
+        self.chat_scrolled()
+    }
+    pub fn chat_scrolled(&mut self) -> bool {
+        let Some((n, slot)) = self.chat_place().filter(|_| !self.st.chat.list) else { return false };
+        let away = self.screens[n].surface(slot).is_some_and(|s| Sheet::away(&s.page));
+        std::mem::replace(&mut self.st.chat.away, away) != away
+    }
+}
+
+/// Windows counts in units of UTF-16, a field in characters.
+pub fn units(text: &str, at: usize) -> u32 {
+    text.chars().take(at).map(|c| c.len_utf16() as u32).sum()
+}
+pub fn chars(text: &str, at: u32) -> usize {
+    let mut n = 0;
+    text.chars()
+        .take_while(|c| {
+            n += c.len_utf16() as u32;
+            n <= at
+        })
+        .count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::ai::Why;
+    fn state(images: Option<bool>, most: Option<u32>) -> State {
+        let mut st = crate::ui::tests::state();
+        st.assistant.ready = true;
+        st.assistant.models = vec![Model { id: "m".into(), name: "M".into(), images, room: most, ..Default::default() }];
+        st.cfg.assistant.model = "m".into();
+        st.drafts.insert(Field::Chat, TextBox::new("What is this?"));
+        st
+    }
+    #[test]
+    fn places_are_counted_in_units_and_in_characters() {
+        let text = "a😀é\nb";
+        for (c, u) in [(0, 0), (1, 1), (2, 3), (3, 4), (4, 5), (5, 6)] {
+            assert_eq!((units(text, c), chars(text, u)), (u, c));
+        }
+        assert_eq!(chars(text, 2), 1, "not into the middle of a sign");
+        assert_eq!(chars(text, 99), 5);
+    }
+    #[test]
+    fn a_picture_is_held_back_only_from_a_model_that_is_known_not_to_see() {
+        for (images, sends) in [(Some(true), true), (None, true), (Some(false), false)] {
+            let mut st = state(images, None);
+            assert!(st.can_send());
+            st.chat.pictures.push(1);
+            assert_eq!(st.can_send(), sends, "{images:?}");
+            assert_eq!((st.draft(Field::Chat), st.chat.pictures.len()), ("What is this?", 1), "nothing of it is lost");
+        }
+    }
+    #[test]
+    fn nothing_is_sent_while_it_could_not_be_or_something_is_missing() {
+        let mut st = state(None, None);
+        st.chat.loading = 1;
+        assert!(!st.can_send(), "a picture is still on its way");
+        st.chat.loading = 0;
+        st.chat.all.say("a", 0, 1);
+        st.chat.all.answer(7, 1);
+        assert!(!st.can_send(), "one answer after the other");
+        st.chat.all.hear(7, &Event::Text("b".into()), 2, true);
+        st.chat.all.hear(7, &Event::End(Why::Done), 2, true);
+        assert!(st.can_send());
+        st.drafts.insert(Field::Chat, TextBox::new(" \n"));
+        assert!(!st.can_send());
+        let mut st = state(None, Some(3));
+        assert!(!st.can_send(), "more than the model takes");
+        st.cfg.assistant.model.clear();
+        st.assistant.models.clear();
+        assert!(!st.can_send(), "no model");
+    }
+    #[test]
+    fn a_question_says_nothing_about_whoever_asks() {
+        let s = system(Date { y: 2027, m: 1, d: 2 });
+        assert!(s.contains("2027-01-02"));
+        for private in [util::user_name(), std::env::var("COMPUTERNAME").unwrap_or_default()] {
+            assert!(private.len() < 4 || !s.contains(&private));
+        }
+    }
+}

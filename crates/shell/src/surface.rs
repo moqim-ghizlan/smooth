@@ -327,6 +327,9 @@ impl Body {
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
     }
+    fn at_end(&self) -> bool {
+        self.limit() - self.scroll < 4.0
+    }
     /// Put the mark on the edge where lines end, as far down as the scrolling has got to.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
         let (y, h) = self.marked();
@@ -543,8 +546,13 @@ impl Page {
             Some(b) if !swap && b.area == area && b.total == total && b.day == day => b,
             was => {
                 let mut b = Body::new(cx, &self.root, area, total, day)?;
+                // A conversation begins at its end, and stays there as it grows, unless somebody has gone back to read.
+                let end = self.out.end && day.is_none();
+                if end && (swap || was.is_none()) {
+                    b.scroll = b.limit();
+                    glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
+                }
                 if swap {
-                    b.scroll = 0.0;
                     fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                     if let Some(old) = was {
                         self.retire(cx, old)?;
@@ -553,6 +561,10 @@ impl Page {
                     self.drop_part(&old.clip);
                     b.scroll = if old.day == day { old.scroll.clamp(0.0, b.limit()) } else { 0.0 };
                     glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
+                    if end && old.at_end() && b.scroll != b.limit() {
+                        b.scroll = b.limit();
+                        glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
+                    }
                 }
                 // It must be in its place before it is seen for the first time.
                 b.mark(cx.scale, None)?;
@@ -1115,6 +1127,21 @@ impl Page {
             Some(b) => b.show(cx, w, views::day_row(b.area.w, i)),
             None => Ok(()),
         }
+    }
+    /// To the end of the list.
+    pub fn show_end(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        b.go(cx, w, b.limit(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))
+    }
+    /// About as far as can be seen, down or up.
+    pub fn leaf(&mut self, cx: &Cx, w: &What, down: bool) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        let far = (b.area.h - 40.0).max(40.0);
+        b.go(cx, w, b.scroll + if down { far } else { -far }, cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))
+    }
+    /// The end of the list is out of sight.
+    pub fn away(&self) -> bool {
+        self.body.as_ref().is_some_and(|b| !b.at_end())
     }
     /// Returns whether there was anything to scroll. The list of the day scrolls when the pointer is on it,
     /// the other one from anywhere on the page.

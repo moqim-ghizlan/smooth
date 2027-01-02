@@ -220,7 +220,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 19] = [
+    let commands: [(&'static str, char, Act); 20] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -240,9 +240,10 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Calendar", g::CALENDAR, Act::Open(What::Calendar)),
         ("Weather", g::SUN, Act::Open(What::Weather)),
         ("Workspaces", g::TASK_VIEW, Act::Open(What::Workspaces)),
+        ("Chat", g::CHAT, Act::Open(crate::chat::PANEL)),
     ];
     for (name, glyph, act) in commands {
-        if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
+        if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate || name == "Chat" && !st.assistant.ready {
             continue;
         }
         // Nobody wants the computer to restart because of a slip in "reset".

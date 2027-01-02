@@ -53,6 +53,10 @@ pub enum Msg {
     Key(os::keys::Key),
     /// A piece of the answer of an AI.
     Ai(u64, smooth_core::ai::Event),
+    /// A picture to put next to what is being written to it, as it is sent and smaller; `None` if it is none.
+    ChatPicture(Option<(Vec<u8>, Pixels)>),
+    /// A small picture of one in a conversation.
+    ChatLook(u64, u32, Pixels),
     /// The models of the service, or why there are none.
     AiModels(u64, std::result::Result<Vec<smooth_core::ai::Model>, smooth_core::ai::Failure>),
     Track(Option<os::media::Track>),

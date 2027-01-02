@@ -148,6 +148,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             Island::ShowDesktop => Some(s.label.clone()),
+            Island::Chat => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
             Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
@@ -231,6 +232,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
                 .collect();
             all.join(comma())
         }
+        Island::Chat if st.chat.all.unseen.is_some() => tr("The answer is here").into(),
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Pill if st.pill(monitor) == Pill::Idle => match &st.weather {
             Some(w) if st.cfg.pill.at_rest == AtRest::Weather => degrees(st, w.temp) + comma() + super::widgets::sky_name(w.sky),
@@ -263,6 +265,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
+        Island::Chat => w("Chat"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
@@ -832,6 +835,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.sized(&speed(&st.cfg.bar, v), &wide_speed(&st.cfg.bar), 12.5, 400, c.text);
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
             }
+        }
+        // A dot while an answer waits, and the sign in colour while one is being written. Nothing moves, as nobody may be looking.
+        Island::Chat => {
+            let (writing, waits) = (st.chat.all.turn().is_some(), st.chat.all.unseen.is_some());
+            f.add(24.0, |ui, r| {
+                ui.p.icon(g::CHAT, r, 16.0, if writing { c.accent } else { c.text });
+                if waits {
+                    ui.p.circle(r.cx() + 8.0, r.cy() - 7.0, 3.5, c.accent);
+                }
+            });
         }
         Island::Ai => {
             let cfg = &st.cfg.ai;

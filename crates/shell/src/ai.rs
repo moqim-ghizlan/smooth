@@ -14,6 +14,8 @@ use smooth_platform::{util, vault};
 
 /// Sealed, with the address the key belongs to. It is not among the settings, which are given to others.
 const KEY: &str = "ai-key";
+/// The models the service offers, and what they can. No secret, and gone with the key.
+const MODELS: &str = "ai-models.json";
 
 /// What can be seen of all this. `State` goes to the views and into test pictures, so the key itself is not in it.
 #[derive(Clone, Debug, Default)]
@@ -82,6 +84,11 @@ impl Gate {
             (g.kept, g.unread) = (g.access.is_some(), g.access.is_none());
         }
         g.show(st);
+        // What the service said when it was asked last. To ask again only for that would be to send something nobody wanted.
+        let (service, address, models): (Service, String, Vec<Model>) = store::load(&file(MODELS));
+        if st.assistant.ready && (service, &address) == (st.cfg.assistant.service, &st.cfg.assistant.address) {
+            st.assistant.models = models;
+        }
         g
     }
     /// What may be used with these settings. The file with the settings can be changed by anybody, and then the key stays here.
@@ -157,7 +164,6 @@ fn look(access: &Access, stop: &Stop) -> Option<Result<Vec<Model>, Failure>> {
 
 impl App {
     /// Ask the AI. The answer comes as `Msg::Ai` with this number, and ends with `Event::End`. Nothing is tried twice by itself.
-    #[allow(dead_code)] // The chat is the first to ask.
     pub fn ask_ai(&mut self, ask: &Ask) -> Result<u64, Unasked> {
         let cfg = &self.st.cfg.assistant;
         let access = self.ai.access(cfg).ok_or(Unasked::NotReady)?;
@@ -177,13 +183,13 @@ impl App {
         Ok(turn)
     }
     /// Nothing of that answer is heard any more, not even its end.
-    #[allow(dead_code)]
     pub fn stop_ai(&mut self, turn: u64) {
         self.ai.answer.take_if(|r| r.turn == turn);
     }
     pub fn ai_says(&mut self, turn: u64, e: Event) {
-        // Where it counts, the chat will take it from here.
-        let _ = self.ai.hears(turn, &e);
+        if self.ai.hears(turn, &e) {
+            self.chat_hears(turn, &e);
+        }
     }
 
     /// Ask for the models, or stop waiting for them.
@@ -214,6 +220,10 @@ impl App {
         let s = &mut self.st.assistant;
         s.trying = false;
         s.tried = Some(r.map(|m| s.models = m));
+        if let Some(Ok(())) = s.tried {
+            let cfg = &self.st.cfg.assistant;
+            let _ = self.writer.save(file(MODELS), &(cfg.service, &cfg.address, &s.models));
+        }
         self.dirty |= topic::VIEW;
     }
 
@@ -284,7 +294,9 @@ impl App {
         let s = &mut self.st.assistant;
         (s.trying, s.tried) = (false, None);
         s.models.clear();
+        self.writer.remove(file(MODELS));
         self.ai.show(&mut self.st);
+        self.end_chat();
         self.dirty |= topic::VIEW;
     }
 }
