@@ -4,7 +4,7 @@ use crate::ui::g;
 use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{pair, tr};
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::{bookmarks, calc, quickadd, search};
 use smooth_platform::apps::App;
 
 /// Pages of Windows settings and tools people look for: the name, what they might type instead, separated by commas, and
@@ -277,6 +277,17 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             }
         }
     }
+    if st.cfg.search.bookmarks {
+        let mut found = bookmarks::find(&st.bookmarks, q);
+        if let Some(other) = other.as_deref().filter(|_| found.is_empty()) {
+            found = bookmarks::find(&st.bookmarks, other);
+        }
+        v.extend(found.into_iter().map(|(score, b)| {
+            let mut h = hit(&b.name, b.site(), IconRef::Glyph(g::GLOBE), tr("Bookmark"), Act::Url(b.url.clone()), score);
+            h.more = vec![(g::COPY, tr("Copy the address"), Act::Copy(b.url.clone()))];
+            h
+        }));
+    }
     if let Some(u) = url {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
@@ -394,6 +405,33 @@ mod tests {
         assert_eq!(refresh(&st, "dentist", &[file])[0].title, "Dentist");
         st.cfg.home.todo = false;
         assert!(found(&st, "water").is_empty(), "there would be nowhere to show it");
+    }
+    #[test]
+    fn bookmarks_are_found_if_they_are_wanted() {
+        let mut st = state();
+        st.apps.extend(["GitHub Desktop", "Chrome"].map(|n| App { id: n.into(), name: n.into(), ..Default::default() }));
+        let page = |name: &str, url: &str| format!(r#"{{"name":"{name}","url":"{url}"}}"#);
+        let inside = [
+            page("GitHub", "https://github.com/?token=1"),
+            page("Shut down", "https://a.org"),
+            page("Display", "https://b.org"),
+            page("Impôts – Accueil", "https://www.impots.gouv.fr/"),
+            page("Chrome", "https://c.org"),
+        ];
+        let many = (0..8).map(|i| page("Recipe", &format!("https://cake.com/{i}"))).collect::<Vec<_>>().join(",");
+        st.bookmarks = bookmarks::read(&format!(r#"{{"roots":{{"other":{{"children":[{},{{"name":"Food","children":[{many}]}}]}}}}}}"#, inside.join(","))).unwrap();
+        let found = |st: &State, q: &str| results(st, q).into_iter().filter(|h| h.kind == "Bookmark").map(|h| h.title).collect::<Vec<_>>();
+        assert!(found(&st, "github").is_empty() && found(&st, "recipe").is_empty(), "nobody asked for them");
+        st.cfg.search.bookmarks = true;
+        assert_eq!(found(&st, "impots"), ["Impôts – Accueil"]);
+        assert_eq!(found(&st, "food recipe").len(), 5);
+        let all = results(&st, "github");
+        assert_eq!((all[0].title.as_str(), all[1].title.as_str(), all[1].sub.as_str()), ("GitHub Desktop", "GitHub", "github.com"));
+        assert!(habit(&all[1]).is_none(), "they are not written down");
+        assert!(matches!(results(&st, "shut")[0].act, Act::Session(Session::ShutDown)));
+        for (q, kind) in [("chrome", "App"), ("shut down", "Command"), ("display", "Settings")] {
+            assert_eq!(results(&st, q)[0].kind, kind, "{q}");
+        }
     }
     #[test]
     fn an_app_hidden_from_the_bar_can_be_pinned_there_again() {

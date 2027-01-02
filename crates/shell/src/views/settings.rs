@@ -452,6 +452,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "search.engine",
             "search.files",
             "search.everything",
+            "search.bookmarks",
             "search.windows_start",
             "search.start_at",
             "search.start_size",
@@ -1062,6 +1063,7 @@ fn search(l: &mut List) {
     if cfg.search.files {
         l.toggle("Everything", tr("While that program is running, it finds the files, on all disks"), cfg.search.everything, |c| c.search.everything ^= true);
     }
+    l.toggle(tr("Bookmarks of the browser"), tr("Those of Chrome, Edge and Brave. They stay on this computer"), cfg.search.bookmarks, |c| c.search.bookmarks ^= true);
     l.section(tr("Start"));
     let look = |to: StartButton| Act::Set(Rc::new(move |c: &mut Config| c.bar.start_button = to));
     let now = cfg.bar.start_button;

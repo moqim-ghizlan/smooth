@@ -984,6 +984,8 @@ pub struct SearchCfg {
     pub files: bool,
     /// Ask the program Everything for them while it is running.
     pub everything: bool,
+    /// Look through the bookmarks of the browsers, too. They say a lot about somebody, so only when asked to.
+    pub bookmarks: bool,
     /// The Windows key and the button open the Start menu of Windows.
     pub windows_start: bool,
     pub start_at: StartAt,
@@ -1258,6 +1260,7 @@ impl Default for SearchCfg {
             own: String::new(),
             files: true,
             everything: false,
+            bookmarks: false,
             windows_start: false,
             start_at: StartAt::Pill,
             start_size: StartSize::Normal,

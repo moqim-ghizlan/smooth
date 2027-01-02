@@ -1,6 +1,7 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use crate::ask::{self, Audience, Outcome, Who};
 use smooth_core::agents::{Agent, Maker};
+use smooth_core::bookmarks::Bookmark;
 use smooth_core::color::Color;
 use smooth_core::config::{Ai, Config, Feeds, Tool};
 use smooth_core::date::{self, Date};
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -101,6 +102,8 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
+    /// The bookmarks of the browsers, and the files they are from.
+    Bookmarks(Vec<(PathBuf, SystemTime)>, Vec<Bookmark>),
     /// The last files of the app whose menu was opened.
     Documents(u64, Vec<String>),
     Files(String, Vec<os::files::Hit>),
@@ -416,6 +419,27 @@ pub fn start_pins(link: &Link) {
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+}
+/// Nothing comes back while the files are the ones that are `known`.
+pub fn bookmarks(link: &Link, known: Vec<(PathBuf, SystemTime)>) {
+    let link = link.clone();
+    thread("bookmarks", move || {
+        let files = os::bookmarks::files();
+        if files == known {
+            return;
+        }
+        let read = |p: &PathBuf| std::fs::read_to_string(p).ok().and_then(|t| smooth_core::bookmarks::read(&t));
+        let mut lists = vec![];
+        for (path, _) in &files {
+            match read(path) {
+                Some(v) => lists.push(v),
+                // The browser may be writing it. What was found before is kept, and the next time Start opens it is read again.
+                None if known.iter().any(|k| k.0 == *path) => return,
+                None => {}
+            }
+        }
+        link.send(Msg::Bookmarks(files, smooth_core::bookmarks::together(lists)))
+    });
 }
 pub fn documents(link: &Link, id: String) {
     let (link, turn) = (link.clone(), DOCUMENTS.next());

@@ -450,6 +450,8 @@ pub struct App {
     /// One of our own events that was just written down, to scroll to.
     pub written: Option<usize>,
     apps_at: Option<Instant>,
+    /// What the bookmarks were read from, and when it was written.
+    bookmark_files: Vec<(std::path::PathBuf, std::time::SystemTime)>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
     /// When the settings file was written that we know.
@@ -635,6 +637,7 @@ impl App {
             reveal: false,
             written: None,
             apps_at: None,
+            bookmark_files: vec![],
             apps_again: vec![],
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
@@ -2047,6 +2050,13 @@ impl App {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
+            // They may have been switched off while they were read.
+            Msg::Bookmarks(files, v) if st.cfg.search.bookmarks => {
+                (self.bookmark_files, st.bookmarks) = (files, v);
+                self.refresh_search();
+                self.dirty |= topic::SEARCH;
+            }
+            Msg::Bookmarks(..) => {}
             Msg::Documents(turn, files) => {
                 if jobs::DOCUMENTS.counts(turn) && self.shown.menu.is_some() && !files.is_empty() {
                     st.jumps.insert(0, Group { title: tr("Recent").into(), jumps: smooth_core::jumps::documents(files) });
@@ -3060,6 +3070,9 @@ impl App {
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }
+                if self.st.cfg.search.bookmarks {
+                    jobs::bookmarks(&self.link, self.bookmark_files.clone());
+                }
             }
             What::Clips => self.open_clips(),
             What::Home | What::Calendar => {
@@ -3873,6 +3886,9 @@ impl App {
         if (was.search.folders, was.search.apps_as) != (now.search.folders, now.search.apps_as) {
             self.apps_at = None;
             self.refresh_apps();
+        }
+        if !now.search.bookmarks {
+            (self.bookmark_files, self.st.bookmarks) = (vec![], vec![]);
         }
         if Maker::ALL.iter().any(|m| was.alerts.of(*m) != now.alerts.of(*m)) {
             self.after(Tick::Agents, 0);

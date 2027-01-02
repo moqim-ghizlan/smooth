@@ -760,6 +760,8 @@ pub struct State {
     pub desks: os::desks::Desks,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
+    /// Those of the browsers, if they are wanted.
+    pub bookmarks: Vec<smooth_core::bookmarks::Bookmark>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -960,6 +962,7 @@ impl State {
             desks: Default::default(),
             wallpapers: vec![],
             recent: vec![],
+            bookmarks: vec![],
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
