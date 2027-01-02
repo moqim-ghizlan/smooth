@@ -4,6 +4,7 @@ pub mod applist;
 pub mod banner;
 pub mod blink;
 pub mod bluetooth;
+pub mod bookmarks;
 pub mod bubble;
 pub mod calc;
 pub mod calendars;

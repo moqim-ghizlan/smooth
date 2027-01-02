@@ -58,6 +58,21 @@ fn calendars() {
 }
 
 #[test]
+fn bookmarks() {
+    feed(
+        &[
+            r#"{"roots":{"bookmark_bar":{"children":[{"name":"Taxes","url":"https://me:x@www.taxes.gov/a?b#c"},{"name":"Food","children":[{"name":"","url":"HTTP://cake.com/"}]}]},"other":{},"synced":{}}}"#,
+        ],
+        |t| {
+            for b in bookmarks::read(t).unwrap_or_default() {
+                assert!(!b.name.is_empty() && !b.site().is_empty() && b.url.to_lowercase().starts_with("http"), "{b:?}");
+            }
+            drop(bookmarks::find(&bookmarks::together(bookmarks::read(t)), t));
+        },
+    );
+}
+
+#[test]
 fn network_answers() {
     feed(&[r#"{"results":[{"name":"London","latitude":51.5,"longitude":-0.1,"country":"UK","admin1":"England"}]}"#], |t| drop(feeds::towns(t, "London")));
     feed(
