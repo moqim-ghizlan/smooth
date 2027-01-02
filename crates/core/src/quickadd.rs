@@ -7,6 +7,8 @@ use crate::i18n::{locales, plural, without_accents, words, Locale, Words};
 pub struct Entry {
     pub title: String,
     pub day: Date,
+    /// The text named that day. Otherwise it is the one of the page.
+    pub dated: bool,
     /// Minutes after midnight. `None` means a thing to do, not an appointment.
     pub minutes: Option<i64>,
 }
@@ -470,6 +472,16 @@ fn apart(w: &'static Words, part: &str) -> String {
 pub fn parse(text: &str, today: Date, page: Date) -> Option<Entry> {
     read(&words(), text, today, page)
 }
+/// What somebody wants to note down where one usually searches: only with a day or a time in it. Nobody types such a long one.
+pub fn noted(text: &str, today: Date) -> Option<Entry> {
+    note(&words(), text, today)
+}
+fn note(say: Say, text: &str, today: Date) -> Option<Entry> {
+    if text.chars().nth(200).is_some() {
+        return None;
+    }
+    read(say, text, today, today).filter(|e| e.dated || e.minutes.is_some())
+}
 fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     let mut text = text.to_string();
     // Somebody may write Chinese and Japanese. What the words of one do not take apart is left for the other.
@@ -541,7 +553,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         i += 1;
     }
     let title = words.iter().map(|i| toks[*i]).collect::<Vec<_>>().join(" ").trim_matches([',', '،', ' ']).to_string();
-    (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), minutes })
+    (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), dated: day.is_some(), minutes })
 }
 
 /// What a sum with days comes to.
@@ -1404,6 +1416,44 @@ mod tests {
         assert_eq!(p("Lunch tomorrow"), Some(("Lunch".into(), t.add(1))));
         // Only the first day counts, also when it is today.
         assert_eq!(p("Today read the Monday report"), Some(("read the Monday report".into(), t)));
+    }
+    #[test]
+    fn only_what_names_a_day_or_a_time_is_noted() {
+        let t = Date::new(2027, 1, 2); // Saturday
+        let p = |s: &str| note(&say(&["en", "fr", "de"]), s, t).map(|e| (e.title, e.day.days() - t.days(), e.minutes, e.dated));
+        for (text, title, ahead, minutes, dated) in [
+            ("Dentist tomorrow 3pm", "Dentist", 1, Some(900), true),
+            ("Dentiste demain 15h", "Dentiste", 1, Some(900), true),
+            ("Courses demain", "Courses", 1, None, true),
+            ("Lunch today", "Lunch", 0, None, true),
+            ("Réunion 15h", "Réunion", 0, Some(900), false),
+            ("Friday the 13th", "the 13th", 6, None, true),
+        ] {
+            assert_eq!(p(text), Some((title.into(), ahead, minutes, dated)), "{text}");
+        }
+        for text in [
+            "Photoshop",
+            "demain",
+            "15h",
+            "Café 12.50",
+            "31 février dentiste",
+            "la mer",
+            "the sun",
+            "Left 4 Dead 2",
+            "7-Zip",
+            "Office 365",
+            "Forza Horizon 5",
+            "Fallout 4",
+            "Le Mans 24h",
+            "Sunday",
+            "Mars",
+            "March of Empires",
+            "Monday.com",
+            "how tall is the eiffel tower",
+        ] {
+            assert_eq!(p(text), None, "{text}");
+        }
+        assert_eq!(p(&"Dentist tomorrow 3pm ".repeat(500)), None);
     }
     #[test]
     fn sums_with_days() {

@@ -192,7 +192,7 @@ fn typed_text() {
             "5 de enero",
         ],
         |t| {
-            let _ = (quickadd::parse(t, today, today), quickadd::duration(t));
+            let _ = (quickadd::parse(t, today, today), quickadd::noted(t, today), quickadd::duration(t));
         },
     );
     feed(&["tomorrow + 90 days", "24.12. - 2026-01-01", "friday - today"], |t| {
