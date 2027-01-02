@@ -7,6 +7,8 @@ mod access;
 mod fault;
 mod models;
 mod stream;
+pub mod tools;
+pub mod veil;
 mod write;
 
 pub use access::{base, Access, Key, Unfit};

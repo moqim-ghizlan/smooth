@@ -1473,7 +1473,7 @@ impl App {
         if self.composing() {
             return;
         }
-        let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
+        let (ctrl, shift) = (commands(win::held(VK_CONTROL), win::held(VK_MENU)), win::held(VK_SHIFT));
         if self.shown.panel.is_none() && self.shown.menu.is_none() {
             return;
         }
@@ -2424,6 +2424,12 @@ fn peek_change(current: Option<isize>, target: Option<isize>, inside: bool) -> P
     }
 }
 
+/// Whether Ctrl is meant. With Alt it is AltGr, which writes letters on many keyboards: in Polish AltGr+A is ą, and would select all
+/// that is there just before the letter takes its place.
+fn commands(ctrl: bool, alt: bool) -> bool {
+    ctrl && !alt
+}
+
 fn turned(k: VIRTUAL_KEY) -> VIRTUAL_KEY {
     match k {
         VK_LEFT => VK_RIGHT,
@@ -2495,6 +2501,10 @@ fn clicked_again(from: (i32, i32), at: (i32, i32), since: Duration, empty: bool)
 mod tests {
     use super::*;
 
+    #[test]
+    fn altgr_writes_a_letter_and_is_no_ctrl() {
+        assert!(commands(true, false) && !commands(true, true) && !commands(false, true) && !commands(false, false));
+    }
     #[test]
     fn a_button_in_what_opened_by_pointing_leaves_it_open() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };

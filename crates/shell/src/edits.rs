@@ -131,6 +131,12 @@ impl App {
         }
         self.fill_fields(!matches!(e, Edit::Shell(_) | Edit::Shown(_)));
     }
+    /// A proposal of an AI, to go on with by hand. `was` is the workspace it changes, if there is one.
+    pub fn edit_proposal(&mut self, was: Option<Workspace>, now: Workspace) {
+        self.st.editing = Some(Editing { was: was.unwrap_or_default(), now, step: None });
+        self.open(What::Edit, None, None);
+        self.fill_fields(true);
+    }
     /// What was written and not saved is still there when the same one is opened again.
     fn begin_edit(&mut self, was: Workspace) {
         let fresh = self.st.editing.as_ref().is_none_or(|e| e.was != was);

@@ -359,6 +359,48 @@ impl Caret {
     }
 }
 
+/// Three points that grow lighter and darker one after the other while something is waited for.
+pub struct Dots {
+    pub visual: ContainerVisual,
+}
+impl Dots {
+    /// `r`: where they are, one behind the other. They stand still unless they are `lively`.
+    pub fn new(gfx: &Gfx, r: Rect, col: Color, lively: bool) -> Result<Dots> {
+        const DIM: f32 = 0.3;
+        let c = &gfx.compositor;
+        let visual = c.CreateContainerVisual()?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        visual.SetSize(v2(r.w, r.h))?;
+        let brush = c.CreateColorBrushWithColor(ui_color(col))?;
+        // Three points and the two spaces between them, which are two thirds as wide.
+        let d = (r.w / (3.0 + 4.0 / 3.0)).round().max(2.0);
+        for i in 0..3u8 {
+            let geo = c.CreateEllipseGeometry()?;
+            geo.SetRadius(v2(d / 2.0, d / 2.0))?;
+            geo.SetCenter(v2(d / 2.0, d / 2.0))?;
+            let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+            s.SetFillBrush(&brush)?;
+            let v = c.CreateShapeVisual()?;
+            v.SetSize(v2(d, d))?;
+            v.SetOffset(v3((f32::from(i) * (r.w - d) / 2.0).round(), ((r.h - d) / 2.0).round()))?;
+            v.Shapes()?.Append(&s)?;
+            v.SetOpacity(if lively { DIM } else { 1.0 - 0.3 * f32::from(i) })?;
+            if lively {
+                let a = c.CreateScalarKeyFrameAnimation()?;
+                for (t, o) in [(0.0, DIM), (0.25, 1.0), (0.6, DIM), (1.0, DIM)] {
+                    a.InsertKeyFrame(t, o)?;
+                }
+                a.SetDuration(span(Duration::from_millis(1200)))?;
+                a.SetDelayTime(span(Duration::from_millis(180 * u64::from(i))))?;
+                a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+                v.StartAnimation(h!("Opacity"), &a)?;
+            }
+            visual.Children()?.InsertAtTop(&v)?;
+        }
+        Ok(Dots { visual })
+    }
+}
+
 /// How far the pointer reaches: icons near it grow. One per bar.
 pub struct Lens {
     pub props: CompositionPropertySet,

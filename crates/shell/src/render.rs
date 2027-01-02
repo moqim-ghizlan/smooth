@@ -145,7 +145,7 @@ fn known(st: &mut State) {
 /// Conversations nobody had, and one of them at the point that `name` asks for. `None` if there is no such view.
 fn talk(st: &mut State, name: &str) -> Option<What> {
     use crate::chat::{Note, PANEL};
-    use smooth_core::ai::{Event, Failure, Fault, Why};
+    use smooth_core::ai::{Event, Failure, Fault, Who, Why};
     const CODE: &str = "Use `chunks`, it gives **slices** and copies nothing:\n\n```rust\nfn main() {\n    let days = [1, 2, 3, 4, 5, 6, 7];\n    for pair in days.chunks(2) {\n        println!(\"{pair:?}\");\n    }\n}\n```\n\n- The last one may be *shorter*\n- `chunks_exact` leaves the rest out\n\nMore is in [the documentation](https://doc.rust-lang.org/std/primitive.slice.html).";
     known(st);
     st.cfg.bar.put(Island::Chat, Some(smooth_core::config::Zone::Right));
@@ -167,6 +167,7 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
         c.before = Some(last);
         return Some(PANEL);
     }
+    let now_at = now;
     c.say("How do I go through a list two at a time in Rust?", 0, now);
     c.answer(9, now);
     let end = |c: &mut smooth_core::chat::Chats, text: &str, how: Event| {
@@ -201,6 +202,61 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
         "chat-cut" => {
             end(c, CODE, Event::End(Why::Done));
             st.chat.note = Some(Note::Cut);
+        }
+        "chat-create" | "chat-change" | "chat-end" | "chat-done" | "chat-plain" => {
+            use smooth_core::chat::{Piece, Said};
+            use smooth_core::deeds::{Card, Deal, Deed, Stand, Undo};
+            use smooth_core::runs::{Live, News, Program};
+            use smooth_core::workspaces::Workspace;
+            st.cfg.assistant.workspaces = true;
+            if name == "chat-plain" {
+                end(c, "Gladly.", Event::End(Why::Done));
+                st.chat.plain = Some("large".into());
+                return Some(PANEL);
+            }
+            let was: Workspace = serde_json::from_str(
+                r#"{"id":1,"name":"Shop","folder":"C:\\Projects\\shop","steps":[{"do":"app","target":"code","args":["-n","."],"name":"Editor"},
+                {"do":"run","line":"python manage.py runserver","lasts":true},{"do":"run","line":"npm run dev","lasts":true,"name":"Front end","folder":"client"},{"do":"port","port":5173}]}"#,
+            )
+            .ok()?;
+            let mut now = was.clone();
+            if name == "chat-create" {
+                // A long one, as nothing of it may be cut.
+                let long =
+                    format!("docker compose -f docker-compose.yml {} up --build", ["db", "cache", "mail", "queue", "search"].map(|s| format!("-f services/{s}/docker-compose.override.yml")).join(" "));
+                now.steps[1].what = smooth_core::steps::What::Run { line: long, shell: Default::default(), shown: true, lasts: true };
+                now.id = 0;
+            } else {
+                now.steps.remove(1);
+                now.steps[1].folder = Some("web".into());
+            }
+            let deed = |no, deal, stand| Deed { no, call: None, deal, name: "Shop".into(), id: 1, stand, card: None, undo: None, at: now_at };
+            let card = |deal, was: Option<&Workspace>, now: Option<&Workspace>| Some(Box::new(Card { deal, was: was.cloned(), now: now.cloned() }));
+            st.workspaces = serde_json::from_value(serde_json::json!([was])).ok()?;
+            let kept = st.workspaces.by_id(1)?.clone();
+            let deeds = match name {
+                "chat-create" => vec![Deed { card: card(Deal::Create, None, Some(&now)), ..deed(1, Deal::Create, Stand::Waiting) }],
+                "chat-change" => vec![deed(1, Deal::Read, Stand::Done), Deed { card: card(Deal::Change, Some(&was), Some(&now)), ..deed(2, Deal::Change, Stand::Waiting) }],
+                "chat-end" => vec![deed(1, Deal::Status, Stand::Done), Deed { card: card(Deal::Force, Some(&was), None), ..deed(2, Deal::Force, Stand::Waiting) }],
+                _ => vec![
+                    Deed { undo: Some(Box::new(Undo { was: None, now: Some(kept.clone()) })), ..deed(1, Deal::Create, Stand::Done) },
+                    deed(2, Deal::Delete, Stand::Refused),
+                    deed(3, Deal::Start, Stand::Done),
+                ],
+            };
+            if name != "chat-create" {
+                let mut l = Live::begin(kept).0;
+                l.heard(1, 1, News::Sent);
+                l.heard(2, 1, News::Started(Program { pid: 2, since: 1 }));
+                st.runs = vec![l];
+            }
+            let all = &mut st.chat.all;
+            let mut chat = all.take(all.shown().id)?;
+            let words = Piece::Text("I looked at it. This is what I would do:".into());
+            let parts = std::iter::once(words).chain(deeds.into_iter().map(Piece::Deed)).collect();
+            (chat.turns, chat.title) = (vec![Said::new(Who::User, vec![Piece::Text("Set up my shop".into())], now_at), Said::new(Who::Model, parts, now_at)], "Set up my shop".into());
+            all.put(chat);
+            st.chat.ripe = st.chat.card();
         }
         "chat-list" | "menu-chat" | "menu-chats" => {
             st.chat.list = true;
@@ -1056,6 +1112,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 }
                 if let Some(c) = o.caret {
                     p.fill(c, 0.8, st.pal.accent);
+                }
+                if let Some(d) = o.wait {
+                    (0..3u8).for_each(|i| p.circle(d.x + 3.0 + 10.0 * f32::from(i), d.cy(), 3.0, st.pal.accent.alpha(1.0 - 0.3 * f32::from(i))));
                 }
             });
             p.unclip();

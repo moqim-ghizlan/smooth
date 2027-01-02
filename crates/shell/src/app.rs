@@ -137,6 +137,8 @@ pub enum Tick {
     /// More of an answer has come than is shown, and than is written down.
     Chat,
     ChatSave,
+    /// What is on a card was there long enough to be seen.
+    ChatCard,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// Does a banner that was put away have to come back?
@@ -557,6 +559,7 @@ impl App {
         st.autostart = crate::install::autostart();
         st.installed = crate::install::installed();
         let ai = crate::ai::Gate::open(&mut st);
+        st.chat.left = crate::chat::left();
         media::quiet(&st.cfg.pill.quiet);
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -1129,6 +1132,7 @@ impl App {
             Tick::Paste => self.go_on_pasting(),
             Tick::Chat => self.dirty |= topic::CHAT,
             Tick::ChatSave => self.save_chats(),
+            Tick::ChatCard => self.card_ripe(),
             Tick::Land => self.land(),
             Tick::Banner => {
                 if self.banner.missed() {

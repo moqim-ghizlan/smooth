@@ -4,7 +4,7 @@ use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, put, scale, zoom};
-use smooth_compose::parts::{glide, push, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
+use smooth_compose::parts::{glide, push, soft_edges, Caret, Dots, Frame, Lens, Marquee, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -99,6 +99,9 @@ struct Body {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
+    wait: Option<(Rect, Dots)>,
+    /// What is new, on a layer of its own, and where it begins. The strips leave its place free.
+    rise: Option<(f32, Layer)>,
     /// The mark that shows how far down the list is.
     thumb: SpriteVisual,
     /// The pointer is at it, so it stays in sight and can be dragged.
@@ -153,6 +156,8 @@ impl Body {
             ring: None,
             focus: None,
             caret: None,
+            wait: None,
+            rise: None,
             thumb,
             held: false,
             area,
@@ -192,8 +197,10 @@ impl Body {
             }
             let l = &self.strips[&i];
             let out = &mut self.out;
+            let free = self.rise.as_ref().map_or(self.total, |r| r.0);
             l.paint(self.area.w, h, k, |p| {
                 p.inner(rect(0.0, -y, self.area.w, self.total), |p| {
+                    p.clip(rect(0.0, 0.0, self.area.w, free));
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
                     if self.day.is_some() {
                         views::day(&mut ui);
@@ -201,6 +208,7 @@ impl Body {
                         views::body(&mut ui, w);
                     }
                     *out = ui.done();
+                    p.unclip();
                 })
             })?;
             if fresh {
@@ -211,6 +219,9 @@ impl Body {
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
+        }
+        if let Some((y, l)) = self.rise.as_ref().filter(|r| again || r.1.stale()) {
+            l.paint(self.area.w, self.total - y, k, |p| p.inner(rect(0.0, -y, self.area.w, self.total), |p| views::body(&mut Ui::new(p, cx.st, cx.ctx), w)))?;
         }
         if !self.pins.is_empty() || !self.out.pin_cells.is_empty() && cx.st.pin_drag.is_some() {
             self.moving_pins(cx, w)?;
@@ -244,6 +255,36 @@ impl Body {
                 }
             }
         }
+        let r = self.out.wait.map(|r| px(r, k));
+        if r != self.wait.as_ref().map(|d| d.0) {
+            if let Some((_, d)) = self.wait.take() {
+                kids.Remove(&d.visual)?;
+            }
+            if let Some(r) = r {
+                let d = Dots::new(cx.gfx, r, cx.st.pal.accent, !cx.motion.reduced && !cx.st.saving())?;
+                kids.InsertAtTop(&d.visual)?;
+                self.wait = Some((r, d));
+            }
+        }
+        Ok(())
+    }
+    /// Let what begins at `y` come from a little below, and grow clear on the way.
+    fn lift(&mut self, cx: &Cx, y: f32) -> Result<()> {
+        const BY: f32 = 14.0;
+        let (k, time) = (cx.scale, cx.motion.content_in());
+        let y = (y * k).floor() / k;
+        // More than a strip at once would be too large for a layer.
+        let Some(on) = cx.motion.follow().filter(|_| !cx.st.saving() && (1.0..=TILE).contains(&(self.total - y))) else { return Ok(()) };
+        let l = cx.gfx.layer()?;
+        let top = (y * k).round();
+        glide(&l.visual, 0.0, top, None)?;
+        if self.limit() > 0.0 {
+            soft_edges(cx.gfx, &l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+        }
+        self.scroller.Children()?.InsertAtBottom(&l.visual)?;
+        fade(&l.visual, Some(0.0), 1.0, time, Duration::ZERO)?;
+        go(&l.visual, h!("Offset.Y"), Some(top + (BY * k).round()), top, Some(on), Duration::ZERO)?;
+        self.rise = Some((y, l));
         Ok(())
     }
     /// Keep in the middle what belongs there. A list that has only just come begins with it.
@@ -477,6 +518,8 @@ pub struct Page {
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    /// What has come to its place last. It does so once.
+    risen: Option<u64>,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -512,6 +555,7 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            risen: None,
             held: None,
             out: Out::default(),
         })
@@ -560,10 +604,19 @@ impl Page {
                 } else if let Some(old) = was {
                     self.drop_part(&old.clip);
                     b.scroll = if old.day == day { old.scroll.clamp(0.0, b.limit()) } else { 0.0 };
+                    if end {
+                        // What was brought to the middle of a conversation once is left alone as the rest grows.
+                        b.centre = old.centre;
+                    }
                     glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
                     if end && old.at_end() && b.scroll != b.limit() {
                         b.scroll = b.limit();
                         glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
+                    }
+                }
+                if let Some((new, y)) = self.out.rise.filter(|_| day.is_none()) {
+                    if self.risen.replace(new) != Some(new) && !swap {
+                        b.lift(cx, y)?;
                     }
                 }
                 // It must be in its place before it is seen for the first time.

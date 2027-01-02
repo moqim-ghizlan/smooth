@@ -1,5 +1,6 @@
 //! What must not lie around in a list of copied things: access keys, tokens, private keys. Only what is unmistakable;
 //! a missing entry in the list annoys more than one that nobody looks at.
+use std::ops::Range;
 
 /// How a key begins, and how long it is at least. Services give theirs a beginning of their own so that they can be found.
 const KEYS: [(&str, usize); 25] = [
@@ -104,6 +105,190 @@ fn given(t: &str) -> bool {
     NAMES.iter().any(|n| name.ends_with(n)) && chosen(value)
 }
 
+/// Where in the text the secrets are, for whoever has to cut them out before somebody else reads it. This looks harder than
+/// `looks_secret`: one word too many that is covered does no harm here. If there seems to be one in a line and nobody knows where,
+/// all of the line is given.
+pub fn parts(text: &str) -> Vec<Range<usize>> {
+    if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY") {
+        return std::iter::once(0..text.len()).collect();
+    }
+    let mut out = vec![];
+    let mut from = 0;
+    for l in text.split_inclusive('\n') {
+        let line = l.trim_end_matches(['\n', '\r']);
+        let mut found = vec![];
+        for look in [keys, in_addresses, named, sent_along, after_options, random] {
+            found.extend(look(line));
+        }
+        found.retain(|r: &Range<usize>| !r.is_empty());
+        let found = merged(found);
+        if unclear(line, &found) {
+            out.push(from..from + line.len());
+        } else {
+            out.extend(found.into_iter().map(|r| from + r.start..from + r.end));
+        }
+        from += l.len();
+    }
+    out
+}
+fn merged(mut all: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    all.sort_by_key(|r| (r.start, r.end));
+    let mut out: Vec<Range<usize>> = vec![];
+    for r in all {
+        match out.last_mut().filter(|o| o.end >= r.start) {
+            Some(o) => o.end = o.end.max(r.end),
+            None => out.push(r),
+        }
+    }
+    out
+}
+/// Whether there is still a secret next to those that were found.
+fn unclear(line: &str, found: &[Range<usize>]) -> bool {
+    let (mut rest, mut from) = (String::new(), 0);
+    for r in found {
+        rest.push_str(&line[from..r.start]);
+        rest.push('…');
+        from = r.end;
+    }
+    rest.push_str(&line[from..]);
+    if looks_secret(&rest) {
+        return true;
+    }
+    let low = rest.to_ascii_lowercase();
+    // Here it stands without a name in front of it.
+    let bare = ["password-stdin", "securestring", "net use ", "net user ", "cmdkey "].iter().any(|w| low.contains(w));
+    let word = |w: &str| ["password", "passwd", "passphrase"].contains(&w);
+    bare || found.is_empty() && !low.contains(['$', '%']) && low.split(|c: char| c.is_whitespace() || "\"'`:=".contains(c)).any(word)
+}
+/// The words between those signs, and where they are.
+fn pieces(text: &str, ends: impl Fn(char) -> bool) -> Vec<(usize, &str)> {
+    let (mut out, mut from) = (vec![], None);
+    for (i, c) in text.char_indices() {
+        match (ends(c), from) {
+            (true, Some(f)) => {
+                out.push((f, &text[f..i]));
+                from = None;
+            }
+            (false, None) => from = Some(i),
+            _ => {}
+        }
+    }
+    out.extend(from.map(|f| (f, &text[f..])));
+    out
+}
+fn at((from, w): (usize, &str)) -> Range<usize> {
+    from..from + w.len()
+}
+fn blank(c: char) -> bool {
+    c.is_whitespace() || "\"'`".contains(c)
+}
+/// What only stands for a value: `$NAME`, `%NAME%`, `<yours>`, `{{name}}`.
+fn stands_in(value: &str) -> bool {
+    value.starts_with(['$', '<', '{', '(', '[']) || value.len() > 2 && value.starts_with('%') && value.ends_with('%') || value.starts_with("process.env")
+}
+fn keys(t: &str) -> Vec<Range<usize>> {
+    pieces(t, |c| !(c.is_ascii_alphanumeric() || "-_.".contains(c))).into_iter().filter(|p| key(p.1)).map(at).collect()
+}
+/// Passwords in front of a server: `postgres://name:password@server`.
+fn in_addresses(t: &str) -> Vec<Range<usize>> {
+    let one = |(from, w): (usize, &str)| {
+        let start = w.find("://")? + 3;
+        let server = &w[start..start + w[start..].find(['/', '?', '#']).unwrap_or(w.len() - start)];
+        // One with a sign in it that ends the server is not where it should be, but nobody is to read it.
+        let end = server.rfind('@').or_else(|| w[start..].rfind('@'))?;
+        let colon = w[start..start + end].find(':')? + 1;
+        let value = &w[start + colon..start + end];
+        (!stands_in(value)).then(|| from + start + colon..from + start + end)
+    };
+    pieces(t, blank).into_iter().filter_map(one).collect()
+}
+/// A name that is given to a secret, and how its value goes on: `DB_PASSWORD=…`, `--token …`, `"apiKey": "…"`, `/pass:…`.
+fn named(t: &str) -> Vec<Range<usize>> {
+    const MORE: [&str; 7] = ["token", "pwd", "pass", "credential", "credentials", "signature", "connectionstring"];
+    let mut out = vec![];
+    for (from, w) in pieces(t, |c| !(c.is_ascii_alphanumeric() || "_-.".contains(c))) {
+        let name = w.replace(['_', '-', '.'], "").to_ascii_lowercase();
+        let all = name.ends_with("authorization");
+        if !all && !NAMES.iter().chain(&MORE).any(|n| name.ends_with(n)) {
+            continue;
+        }
+        let rest = &t[from + w.len()..];
+        // The name may be in quotes of its own.
+        let after = rest.trim_start_matches(blank);
+        let Some(value) = after.strip_prefix(['=', ':']).or_else(|| {
+            let option = w.starts_with('-') || t[..from].trim_end().to_ascii_lowercase().ends_with("setx");
+            (option && rest.starts_with(char::is_whitespace)).then(|| rest.trim_start())
+        }) else {
+            continue;
+        };
+        let value = value.trim_start();
+        let quote = value.chars().next().filter(|c| "\"'`".contains(*c));
+        let value = &value[quote.map_or(0, char::len_utf8)..];
+        let end = match quote {
+            Some(q) => value.find(q),
+            None if all => value.find(['"', '\'', '`']),
+            None => value.char_indices().find(|(i, c)| blank(*c) || ";&|,".contains(*c) && ends(&value[i + 1..])).map(|(i, _)| i),
+        };
+        let value = &value[..end.unwrap_or(value.len())];
+        if !stands_in(value) && !(w.starts_with('-') && value.starts_with('-')) {
+            let at = value.as_ptr() as usize - t.as_ptr() as usize;
+            out.push(at..at + value.len());
+        }
+    }
+    out
+}
+/// Whether something else begins here, as in `Password=a;Server=b`, or the sign before was a part of the value.
+fn ends(rest: &str) -> bool {
+    let word = rest.trim_start();
+    let n = word.find(|c: char| !(c.is_ascii_alphanumeric() || "_-. ".contains(c))).unwrap_or(word.len());
+    rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || "&|\"'".contains(c)) || n > 0 && word[n..].starts_with(['=', ':'])
+}
+/// `Bearer …` and `Basic …`, as a program sends them along.
+fn sent_along(t: &str) -> Vec<Range<usize>> {
+    let all = pieces(t, blank);
+    let word = |w: &str| ["bearer", "basic"].contains(&w.to_ascii_lowercase().as_str());
+    all.windows(2).filter(|w| word(w[0].1) && w[1].1.len() >= 8 && !stands_in(w[1].1)).map(|w| at(w[1])).collect()
+}
+/// Options that mean a password only to one program: `mysql -psecret`, `sshpass -p secret`, `curl -u name:secret`.
+fn after_options(t: &str) -> Vec<Range<usize>> {
+    let all = pieces(t, blank);
+    let has = |names: &[&str]| all.iter().any(|(_, w)| names.contains(&crate::steps::stem(w).as_str()));
+    let (joined, apart) = (has(&["mysql", "mysqldump", "mysqladmin", "mariadb", "7z", "7za"]), has(&["sshpass", "login"]));
+    let mut out = vec![];
+    for (i, (from, w)) in all.iter().enumerate() {
+        let next = all.get(i + 1).filter(|n| !n.1.starts_with('-') && !stands_in(n.1));
+        match *w {
+            "-u" | "-U" | "--user" | "--proxy-user" => out.extend(next.and_then(|(at, n)| {
+                let value = &n[n.find(':')? + 1..];
+                // A user and a group are numbers.
+                (!n.contains("://") && !stands_in(value) && !value.bytes().all(|b| b.is_ascii_digit())).then(|| at + n.len() - value.len()..at + n.len())
+            })),
+            "-pw" => out.extend(next.map(|n| at(*n))),
+            "-p" if apart => out.extend(next.map(|n| at(*n))),
+            _ if joined && w.len() > 2 && w.starts_with("-p") && !stands_in(&w[2..]) => out.push(from + 2..from + w.len()),
+            _ => {}
+        }
+    }
+    out
+}
+/// Long words nobody has thought of, whoever gave them away.
+fn random(t: &str) -> Vec<Range<usize>> {
+    let strong = |w: &str| {
+        let digits = w.bytes().filter(u8::is_ascii_digit).count();
+        w.len() >= 20 && digits >= 3 && w.len() - digits >= 3 && mixed(w, 3)
+    };
+    let one = |p: &(usize, &str)| pieces(p.1, |c| !c.is_ascii_alphanumeric()).iter().any(|w| strong(w.1));
+    pieces(t, |c| !(c.is_ascii_alphanumeric() || "_+/-=".contains(c)))
+        .into_iter()
+        .filter(one)
+        .flat_map(|(from, w)| {
+            // The name in front of it may be read.
+            let skip = w.trim_end_matches('=').rfind('=').map_or(0, |i| i + 1);
+            Some(from + skip..from + w.len()).filter(|r| strong(t[r.clone()].trim_end_matches('=')) || one(&(0, &t[r.clone()])))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -199,5 +384,71 @@ mod tests {
     fn a_book_is_read_only_at_its_beginning() {
         let far = "ż ".repeat(20_000) + &made("ghp_", 36);
         assert!(!looks_secret(&far));
+    }
+    /// The same with every secret cut out.
+    fn cut(t: &str) -> String {
+        let mut out = t.to_string();
+        parts(t).into_iter().rev().for_each(|r| out.replace_range(r, "#"));
+        out
+    }
+    #[test]
+    fn a_secret_is_cut_out_where_it_is() {
+        let (token, word) = (made("ghp_", 36), made("", 30));
+        for (t, left) in [
+            (format!("login --with {token} now"), "login --with # now".to_string()),
+            ("npm start -- --password hunter2 --port 3000".into(), "npm start -- --password # --port 3000".into()),
+            ("npm start --db-password='a b;c' --port 3000".into(), "npm start --db-password='#' --port 3000".into()),
+            ("$env:API_KEY = \"abc\"; npm start".into(), "$env:API_KEY = \"#\"; npm start".into()),
+            ("set PASSWORD=ab;cd&& node .".into(), "set PASSWORD=#&& node .".into()),
+            ("sqlcmd \"Server=db;Password=x1;Database=shop\"".into(), "sqlcmd \"Server=db;Password=#;Database=shop\"".into()),
+            ("setx API_KEY abc".into(), "setx API_KEY #".into()),
+            ("DATABASE_URL=postgres://app:short@db.example/shop node .".into(), "DATABASE_URL=postgres://app:#@db.example/shop node .".into()),
+            ("https://a.example/hook?token=abc&x=1".into(), "https://a.example/hook?token=#&x=1".into()),
+            ("curl -H 'X-Api-Key: abc' localhost".into(), "curl -H 'X-Api-Key: #' localhost".into()),
+            ("curl -H \"Authorization: Bearer abc def\" localhost".into(), "curl -H \"Authorization: #\" localhost".into()),
+            ("curl -u bob:abc localhost:80".into(), "curl -u bob:# localhost:80".into()),
+            ("mysql -uroot -pabc shop".into(), "mysql -uroot -p# shop".into()),
+            ("plink -pw abc host".into(), "plink -pw # host".into()),
+            (format!("tunnel run {word}"), "tunnel run #".into()),
+            (format!("tunnel run --id={word} a"), "tunnel run --id=# a".into()),
+            (format!("a {token} b {word}"), "a # b #".into()),
+        ] {
+            assert_eq!(cut(&t), left, "{t}");
+        }
+    }
+    #[test]
+    fn a_line_with_a_secret_nobody_can_find_is_cut_out_as_a_whole() {
+        for t in ["echo hunter2 | docker login --password-stdin", "net use z: \\\\server\\share hunter2", "ConvertTo-SecureString hunter2 -AsPlainText", "tool my password is hunter2"] {
+            assert_eq!(cut(t), "#", "{t}");
+            assert_eq!(cut(&format!("npm i\r\n{t}\nnpm start")), "npm i\r\n#\nnpm start");
+        }
+        assert_eq!(cut(&format!("-----BEGIN {} KEY-----\nabc", "PRIVATE")), "#");
+    }
+    #[test]
+    fn a_command_without_a_secret_stays_as_it_is() {
+        for t in [
+            "",
+            "npm run dev -- --port 3000",
+            "php artisan serve --host=127.0.0.1",
+            "docker run -u 1000:1000 -p 8080:80 web",
+            "npm start --token $env:TOKEN",
+            "tool --password %DB_PASSWORD% --port 1",
+            "https://git.example/team/a-rather-long-project-name-2024/tree/main",
+            "localhost:8000/admin",
+            r"C:\Work\password-manager\app.exe",
+            r"cd C:\Users\bob\Documents\2024\shop",
+            "pass through 3",
+            "żółć ‹1›",
+        ] {
+            assert!(parts(t).is_empty(), "{t}: {}", cut(t));
+        }
+        let all = "ż ghp_ password=ż;ż token: \"ż";
+        parts(all).into_iter().for_each(|r| assert!(all.get(r).is_some()));
+    }
+    #[test]
+    fn whatever_looks_like_a_secret_is_cut_out() {
+        for t in [made("ghp_", 36), "DB_PASSWORD=hunter2hunter2".into(), "password: Summer2026!".into(), "redis://:7hQ2xLm9Tz@cache.example:6379".into(), format!("x: bearer {}", made("", 32))] {
+            assert!(looks_secret(&t) && !looks_secret(&cut(&t)), "{t}: {}", cut(&t));
+        }
     }
 }

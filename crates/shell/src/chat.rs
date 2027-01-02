@@ -1,22 +1,28 @@
 //! The chat with an AI: what is asked, where the answer goes, and what of it is kept. Which conversation opens and what belongs to a
-//! question is decided in `core::chat`. Nothing is sent before somebody presses Send, and nothing an answer says is ever done.
+//! question is decided in `core::chat`. Nothing is sent before somebody presses Send, and nothing an answer says is ever done. What it
+//! asks for with a tool goes through `core::deeds`, which does nothing by itself that needs a click.
 use crate::acts::At;
 use crate::ai::Unasked;
 use crate::app::{file, App, Tick};
 use crate::jobs::Msg;
 use crate::overlay::Slot;
+use crate::runs::sum;
 use crate::state::*;
 use crate::surface::Page as Sheet;
 use crate::views::chat::{written, Laid};
 use crate::views::topic;
 use smooth_compose::Bitmap;
+use smooth_core::ai::tools::{self, How};
 use smooth_core::ai::{Event, Failure, Fault, Model};
 use smooth_core::chat::{self, number, room, weight, Chat, Chats, Heard, Hurdle, Index, Piece, Room, Said, DRAFT, PICTURES};
 use smooth_core::config::{Island, KeepChats};
 use smooth_core::date::Date;
+use smooth_core::deeds::{self, Deal, Hands, Next};
 use smooth_core::edit::{Row, TextBox};
 use smooth_core::i18n::tr;
+use smooth_core::runs::{Live, Wish};
 use smooth_core::store;
+use smooth_core::workspaces::{Workspace, Workspaces};
 use smooth_platform::clipboard::{self, Clip};
 use smooth_platform::image::{self, Pixels};
 use smooth_platform::{util, vault};
@@ -36,6 +42,8 @@ const LONG: usize = 50_000;
 /// While an answer comes, it is painted again after so many milliseconds, and written down after so many.
 const PAINT: u64 = 100;
 const SAVE: u64 = 10_000;
+/// So long the buttons of a card do nothing: whoever was typing or clicking when it came has not read it.
+const RIPE: u64 = 600;
 /// The longer side of a picture that is sent, and of the small one that is shown.
 const SIDE: u32 = 1600;
 const LOOK: u32 = 320;
@@ -58,9 +66,15 @@ pub struct Shown {
     pub away: bool,
     /// Nothing is written down, so it is there until Smooth ends.
     pub passing: bool,
+    /// There are files of conversations that are not in the list: nobody looked yet, or Windows cannot open them any more.
+    pub left: bool,
     pub note: Option<Note>,
     /// What was copied last: the number of the message, and of the piece of code in it.
     pub copied: Option<(usize, Option<usize>)>,
+    /// The card that has been there for a moment, by its conversation and number.
+    pub ripe: Option<(u64, u32)>,
+    /// The model that turned out to know no tools.
+    pub plain: Option<String>,
     /// How far the field is scrolled.
     pub top: Cell<f32>,
     pub laid: RefCell<Laid>,
@@ -93,6 +107,11 @@ pub enum Do {
     /// Take away one of the pictures that were not sent yet.
     Drop(u32),
     End,
+    /// What is on the card of that number is to be done, or not, or by hand.
+    Accept(u32),
+    Refuse(u32),
+    ByHand(u32),
+    Undo(u32),
     /// Put the picture in that file next to what is being written.
     Take(String),
 }
@@ -101,6 +120,15 @@ impl Shown {
     /// What was written is not sent for this reason.
     pub fn hurdle(&self, text: &str, model: Option<&Model>) -> Option<Hurdle> {
         chat::hurdle(self.all.shown(), text, self.pictures.len(), model)
+    }
+    /// The card that waits in the conversation on the screen.
+    pub fn card(&self) -> Option<(u64, u32)> {
+        let c = self.all.shown();
+        c.waiting().map(|d| (c.id, d.no))
+    }
+    /// There is something to delete, also when nobody can ask any more.
+    pub fn any(&self) -> bool {
+        self.left || !self.all.index.chats.is_empty()
     }
     pub fn room(&self, text: &str, model: Option<&Model>) -> Room {
         room(self.all.shown().size(), weight(text, self.pictures.len()), model.and_then(|m| m.room))
@@ -115,6 +143,11 @@ impl State {
         let (c, text) = (&self.chat, self.draft(Field::Chat));
         let something = !text.trim().is_empty() || !c.pictures.is_empty();
         something && c.loading == 0 && self.can_ask() && c.hurdle(text, self.model()).is_none()
+    }
+    /// Whether the AI gets tools with a question.
+    pub fn has_tools(&self) -> bool {
+        let cfg = &self.cfg.assistant;
+        cfg.workspaces && self.chat.plain.as_ref() != Some(&cfg.model)
     }
     fn can_ask(&self) -> bool {
         self.assistant.ready && !self.cfg.assistant.model.is_empty() && self.chat.all.turn().is_none()
@@ -150,6 +183,12 @@ pub struct Talk {
     down: bool,
     /// Where up and down aim at in the field.
     goal: Option<f32>,
+    /// The question on its way offers tools.
+    tools: bool,
+    /// It has started something, and the panel of that is where to look.
+    started: bool,
+    /// The card whose moment is running.
+    card: Option<(u64, u32)>,
 }
 
 /// Where a picture comes from.
@@ -205,9 +244,14 @@ fn names() -> Vec<String> {
 fn read_picture(id: u64, n: u32) -> Option<Vec<u8>> {
     vault::unseal_only(std::fs::read(picture_file(id, n)).ok()?).ok()
 }
+/// Whether any conversation is on the disk, without reading one.
+pub fn left() -> bool {
+    std::fs::read_dir(folder()).into_iter().flatten().flatten().any(|e| e.file_name().to_str().and_then(number).is_some_and(|n| n != DRAFT))
+}
 /// What the AI is told besides the question. Nothing about whoever asks, or the computer.
-fn system(today: Date) -> String {
-    format!("You answer in the small chat panel of a desktop. Answer briefly and in the language of the user. Simple Markdown is shown. Today is {:04}-{:02}-{:02}.", today.y, today.m, today.d)
+fn system(today: Date, tools: bool) -> String {
+    let role = if tools { tools::role() } else { "" };
+    format!("You answer in the small chat panel of a desktop. Answer briefly and in the language of the user. Simple Markdown is shown. Today is {:04}-{:02}-{:02}.{role}", today.y, today.m, today.d)
 }
 
 impl App {
@@ -243,6 +287,12 @@ impl App {
     }
     fn chat_goes(&mut self) {
         self.cancel(Tick::Chat);
+        self.cancel(Tick::ChatCard);
+        (self.st.chat.ripe, self.talk.card) = (None, None);
+        // When it opens again, things may not be as they are on the card any more.
+        if self.st.chat.all.expire(util::now()) {
+            self.talk.chats.insert(self.st.chat.all.shown().id);
+        }
         self.st.chat.all.leave(util::now(), &self.talk.session);
         self.talk.index = true;
         self.save_chats();
@@ -327,6 +377,7 @@ impl App {
         let files: Vec<u64> = names.iter().filter_map(|n| number(n)).collect();
         let folders: Vec<u64> = names.iter().filter_map(|n| n.parse().ok()).collect();
         let lost = index.mend(&files, &folders);
+        self.st.chat.left = !lost.is_empty();
         if !lost.is_empty() {
             let link = self.link.clone();
             util::thread("chats", move || {
@@ -523,13 +574,18 @@ impl App {
             self.forget_chat(id);
         }
         // Also what nobody could read any more. What is being written was not said yet, and stays.
-        for name in names().into_iter().filter(|_| self.talk.keeps) {
-            let id = number(&name).or(name.parse().ok());
-            if name != INDEX && id != Some(DRAFT) {
-                self.st.chat.all.index.gone.extend(id);
-                self.writer.remove(folder().join(name));
+        if self.talk.keeps {
+            for name in names() {
+                let id = number(&name).or(name.parse().ok());
+                if name != INDEX && id != Some(DRAFT) {
+                    self.st.chat.all.index.gone.extend(id);
+                    self.writer.remove(folder().join(name));
+                }
             }
+        } else {
+            self.writer.remove(folder());
         }
+        self.st.chat.left = false;
         self.talk.index = true;
         self.save_chats();
     }
@@ -546,14 +602,26 @@ impl App {
         let old = std::mem::take(&mut c.pictures);
         let new = c.all.say(&text, old.len(), now);
         let id = c.all.shown().id;
-        for (o, n) in old.into_iter().zip(new) {
-            self.move_picture((DRAFT, o), (id, n));
+        for (o, n) in old.into_iter().zip(&new) {
+            self.move_picture((DRAFT, o), (id, *n));
         }
         self.st.drafts.insert(Field::Chat, TextBox::default());
         (self.st.chat.note, self.talk.goal) = (None, None);
         self.talk.chats.insert(DRAFT);
         self.dirty |= topic::EDIT;
-        self.ask_chat();
+        self.talk.started = false;
+        let direct = if new.is_empty() && self.st.cfg.assistant.workspaces { tools::direct(&text, &self.st.workspaces) } else { None };
+        match direct {
+            // Nobody has to be asked, or paid, to understand that.
+            Some(w) => {
+                self.with_chat(id, |c, hands, now| deeds::directly(c, w, hands, now));
+                self.card_came(id, true);
+                // A card goes to the middle by itself, where it is read from its beginning.
+                self.talk.down = self.st.chat.card().is_none();
+                self.save_chats();
+            }
+            None => self.ask_chat(),
+        }
     }
     fn move_picture(&mut self, from: (u64, u32), to: (u64, u32)) {
         if let Some(b) = self.talk.bytes.remove(&from) {
@@ -570,20 +638,27 @@ impl App {
     }
     /// Ask the last question of the conversation on the screen.
     fn ask_chat(&mut self) {
-        let (id, now) = (self.st.chat.all.shown().id, util::now());
-        let (chat, system, keeps) = (self.st.chat.all.shown().clone(), system(self.st.today()), self.talk.keeps);
+        self.ask_in(self.st.chat.all.shown().id);
+        (self.st.chat.copied, self.talk.down) = (None, true);
+    }
+    /// The same for any conversation. After a tool was used the AI goes on, whoever is looking.
+    fn ask_in(&mut self, id: u64) {
+        let (now, keeps) = (util::now(), self.talk.keeps);
+        let Some(chat) = self.st.chat.all.get(id).cloned() else { return };
+        self.talk.tools = self.st.has_tools();
+        let tools = if self.talk.tools { tools::all() } else { vec![] };
+        let system = system(self.st.today(), self.talk.tools);
         let held: HashMap<u32, Arc<[u8]>> = self.talk.bytes.iter().filter(|(k, _)| k.0 == id).map(|(k, b)| (k.1, b.clone())).collect();
         let picture = move |n| held.get(&n).cloned().or_else(|| keeps.then(|| read_picture(id, n)).flatten().map(Arc::from));
-        let asked = self.ask_ai(move || chat.ask(system, picture));
+        let asked = self.ask_ai(move || chat.ask(system, tools, picture));
         let all = &mut self.st.chat.all;
         match asked {
-            Ok(turn) => all.answer(turn, now),
-            Err(Unasked::NotReady) => all.fail(Failure::new(Fault::Key), now),
-            Err(Unasked::NoModel) => all.fail(Failure::new(Fault::Unknown), now),
+            Ok(turn) => all.answer_in(id, turn, now),
+            Err(Unasked::NotReady) => all.fail_in(id, Failure::new(Fault::Key), now),
+            Err(Unasked::NoModel) => all.fail_in(id, Failure::new(Fault::Unknown), now),
             // Something else is being answered; the question stays, and can be asked again.
-            Err(Unasked::Busy) => all.fail(Failure::new(Fault::Limit), now),
+            Err(Unasked::Busy) => all.fail_in(id, Failure::new(Fault::Limit), now),
         }
-        (self.st.chat.copied, self.talk.down) = (None, true);
         self.talk.chats.insert(id);
         self.save_chats();
         self.dirty |= topic::CHAT;
@@ -604,8 +679,16 @@ impl App {
             Heard::End(id) => {
                 self.cancel(Tick::Chat);
                 self.talk.chats.insert(id);
+                match self.after_answer(id) {
+                    Next::Ask => self.ask_in(id),
+                    Next::Wait => self.card_came(id, seen),
+                    Next::Over => {}
+                }
                 self.save_chats();
                 self.dirty |= topic::CHAT;
+                if self.st.chat.all.writing() == Some(id) || self.st.chat.all.get(id).is_some_and(|c| c.waiting().is_some()) {
+                    return;
+                }
                 let Some(s) = self.st.chat.all.get(id).and_then(|c| c.turns.last()).cloned() else { return };
                 let failed = match &s.state {
                     chat::State::Failed(f) => Some(f.fault.text()),
@@ -615,12 +698,117 @@ impl App {
                     return crate::uia::announce(self, failed.unwrap_or(&s.text()));
                 }
                 // Never what it says: others may be looking at the screen.
-                if !self.quiet() && !smooth_platform::privacy::shared() {
+                if (!self.talk.started || failed.is_some()) && !self.quiet() && !smooth_platform::privacy::shared() {
                     let title = self.st.chat.all.index.get(id).map_or(String::new(), |h| h.title.clone());
                     self.say_long(failed.unwrap_or(tr("The answer is here")), &title, To::Chat(id));
                 }
             }
         }
+    }
+    /// An answer is complete. What it asks for is done, as far as that needs no click.
+    fn after_answer(&mut self, id: u64) -> Next {
+        let Some(s) = self.st.chat.all.get(id).and_then(|c| c.turns.last()) else { return Next::Over };
+        match &s.state {
+            // It was refused before a word of it was answered, so to ask once more costs nothing twice.
+            chat::State::Failed(f) if self.talk.tools && s.silent() && tools::unknown_to(f) => {
+                self.st.chat.plain = Some(self.st.cfg.assistant.model.clone());
+                Next::Ask
+            }
+            chat::State::Whole if self.talk.tools && self.st.cfg.assistant.workspaces => self.with_chat(id, deeds::go_on).unwrap_or(Next::Over),
+            // Some make up a tool that nobody has offered, and somebody may have switched them off by now.
+            _ => {
+                self.with_chat(id, |c, _, now| c.interrupt("There are no tools", now));
+                Next::Over
+            }
+        }
+    }
+    /// Does something with a conversation that may also change the workspaces.
+    fn with_chat<R>(&mut self, id: u64, f: impl FnOnce(&mut Chat, &mut dyn Hands, i64) -> R) -> Option<R> {
+        let mut c = self.st.chat.all.take(id)?;
+        let before = self.st.workspaces.clone();
+        let r = f(&mut c, self, util::now());
+        self.st.chat.all.put(c);
+        if self.st.workspaces != before {
+            let gone: Vec<u64> = before.iter().map(|w| w.id).filter(|id| self.st.workspaces.by_id(*id).is_none()).collect();
+            gone.into_iter().for_each(|id| self.forget_run(id));
+            for l in &mut self.st.runs {
+                if let Some(w) = self.st.workspaces.by_id(l.workspace.id) {
+                    l.workspace.name.clone_from(&w.name);
+                }
+            }
+            self.workspaces_changed();
+        }
+        self.talk.chats.insert(id);
+        self.dirty |= topic::CHAT;
+        Some(r)
+    }
+    /// Something waits for a click.
+    fn card_came(&mut self, id: u64, seen: bool) {
+        if self.st.chat.all.get(id).is_none_or(|c| c.waiting().is_none()) {
+            return;
+        }
+        let asks = tr("Waiting for your answer");
+        if seen {
+            // What had the focus may be one of its buttons now.
+            self.show_focus(None);
+            return crate::uia::announce(self, asks);
+        }
+        if !self.quiet() && !smooth_platform::privacy::shared() {
+            let title = self.st.chat.all.index.get(id).map_or(String::new(), |h| h.title.clone());
+            self.say_long(asks, &title, To::Chat(id));
+        }
+    }
+    /// A card is on the screen, and would go with the panel.
+    pub fn card_shown(&self) -> bool {
+        self.talk.open && self.st.chat.card().is_some()
+    }
+    pub fn card_ripe(&mut self) {
+        self.st.chat.ripe = self.talk.card.take().filter(|c| self.talk.open && !self.st.chat.list && self.st.chat.card() == Some(*c));
+        self.dirty |= topic::CHAT;
+    }
+    /// The moment begins when a card is painted for the first time, not when it comes.
+    fn watch_card(&mut self) {
+        let card = self.st.chat.card().filter(|_| self.talk.open && !self.st.chat.list);
+        if card.is_none() {
+            self.st.chat.ripe = None;
+            if self.talk.card.take().is_some() {
+                self.cancel(Tick::ChatCard);
+            }
+        } else if self.st.chat.ripe != card && self.talk.card != card {
+            self.talk.card = card;
+            self.later(Tick::ChatCard, RIPE);
+        }
+    }
+    fn answer_card(&mut self, d: Do) {
+        let (Do::Accept(no) | Do::Refuse(no) | Do::ByHand(no)) = d else { return };
+        // Whatever clicked, a mouse, a key or a screen reader.
+        let Some((id, _)) = self.st.chat.ripe.filter(|r| r.1 == no && Some(*r) == self.st.chat.card()) else { return };
+        self.st.chat.ripe = None;
+        match d {
+            Do::Accept(_) => match self.with_chat(id, |c, hands, now| deeds::accept(c, no, hands, now)) {
+                // Somebody may have switched the tools off while it was there.
+                Some(Next::Ask) if self.st.has_tools() => {
+                    self.ask_in(id);
+                    self.talk.down = true;
+                }
+                Some(Next::Wait) => self.card_came(id, true),
+                _ => {}
+            },
+            Do::ByHand(_) => {
+                let card = self.st.chat.all.get(id).and_then(|c| c.deed(no)?.card.clone());
+                self.with_chat(id, |c, _, now| deeds::refuse(c, no, true, now));
+                if let Some((card, now)) = card.and_then(|c| Some((c.clone(), c.now?))) {
+                    let was = card.was.filter(|_| card.deal == Deal::Change);
+                    // It may have been changed since, and what somebody has changed is not to be lost.
+                    if was.as_ref().is_some_and(|w| self.st.workspaces.by_id(w.id) != Some(w)) {
+                        return self.say(&now.name, tr("That did not work"));
+                    }
+                    self.edit_proposal(was, now);
+                }
+            }
+            _ => drop(self.with_chat(id, |c, _, now| deeds::refuse(c, no, false, now))),
+        }
+        self.save_chats();
     }
     /// Nothing more comes of the answer, and it must not look as if something did.
     pub fn end_chat(&mut self) {
@@ -695,6 +883,15 @@ impl App {
                 }
             }
             Do::Edit => self.take_back(),
+            Do::Accept(_) | Do::Refuse(_) | Do::ByHand(_) => self.answer_card(d),
+            Do::Undo(no) => {
+                let id = self.st.chat.all.shown().id;
+                let name = self.st.chat.all.shown().deed(no).map_or(String::new(), |d| d.name.clone());
+                if self.with_chat(id, |c, hands, now| deeds::undo(c, no, hands, now)) != Some(true) {
+                    self.say(&name, tr("That did not work"));
+                }
+                self.save_chats();
+            }
             Do::Copy(n, piece, text) => {
                 // The panel stays, and the sign on the button says that it is done.
                 if self.copy(&text) {
@@ -833,9 +1030,6 @@ impl App {
             return false;
         }
         let at = self.keyboard();
-        // With Alt it is AltGr, which writes letters on many keyboards.
-        let letter = ctrl && crate::win::held(VK_MENU);
-        let ctrl = ctrl && !letter;
         match k {
             VK_ESCAPE if self.st.chat.list => self.do_chat(Do::List, at),
             VK_N if ctrl => self.do_chat(Do::New, at),
@@ -847,7 +1041,6 @@ impl App {
                 }
             }
             _ if self.st.field != Some(Field::Chat) || self.focus.is_some() => return false,
-            _ if letter => {}
             VK_RETURN if shift => self.write_chat("\n"),
             VK_RETURN => self.do_chat(Do::Send, at),
             VK_UP | VK_DOWN => self.chat_row(if k == VK_UP { Row::Up } else { Row::Down }, shift),
@@ -893,6 +1086,7 @@ impl App {
 
     /// After something was painted: go to the end if that was asked for. `true` if the button that leads there has to come or go.
     pub fn chat_painted(&mut self) -> bool {
+        self.watch_card();
         if std::mem::take(&mut self.talk.down) {
             if let Some((n, slot)) = self.chat_place() {
                 let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.show_end(cx, &PANEL));
@@ -904,6 +1098,44 @@ impl App {
         let Some((n, slot)) = self.chat_place().filter(|_| !self.st.chat.list) else { return false };
         let away = self.screens[n].surface(slot).is_some_and(|s| Sheet::away(&s.page));
         std::mem::replace(&mut self.st.chat.away, away) != away
+    }
+}
+
+/// What an AI gets done goes the way it goes by hand.
+impl Hands for App {
+    fn have(&self) -> &Workspaces {
+        &self.st.workspaces
+    }
+    fn allowed(&self, w: &Workspace) -> bool {
+        w.accepted == sum(w)
+    }
+    fn accept(&self, w: &Workspace) -> String {
+        sum(w)
+    }
+    fn live(&self, id: u64) -> Option<&Live> {
+        self.st.live(id)
+    }
+    fn start(&mut self, id: u64) -> Result<(), String> {
+        let w = self.st.workspaces.by_id(id).ok_or("It is gone")?;
+        self.talk.started = true;
+        if w.steps.is_empty() {
+            // The chat stays.
+            self.arrange_windows(w.name.clone());
+        } else {
+            self.run_workspace(id, true);
+        }
+        Ok(())
+    }
+    fn stop(&mut self, id: u64, how: How) {
+        let wish = match how {
+            How::Servers => Wish::Stop,
+            How::Everything => Wish::Close,
+            How::Force => Wish::Force,
+        };
+        self.wish(id, wish);
+    }
+    fn list(&mut self) -> &mut Workspaces {
+        &mut self.st.workspaces
     }
 }
 
@@ -974,8 +1206,8 @@ mod tests {
     }
     #[test]
     fn a_question_says_nothing_about_whoever_asks() {
-        let s = system(Date { y: 2027, m: 1, d: 2 });
-        assert!(s.contains("2027-01-02"));
+        let s = system(Date { y: 2027, m: 1, d: 2 }, true);
+        assert!(s.contains("2027-01-02") && !system(Date { y: 2027, m: 1, d: 2 }, false).contains("workspace"));
         for private in [util::user_name(), std::env::var("COMPUTERNAME").unwrap_or_default()] {
             assert!(private.len() < 4 || !s.contains(&private));
         }
