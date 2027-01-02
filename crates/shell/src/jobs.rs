@@ -117,6 +117,11 @@ pub enum Msg {
     Dropped(Vec<smooth_core::tasks::Shortcut>, Option<String>),
     /// A file that could not be written.
     NotSaved(PathBuf),
+    NotRemoved(PathBuf),
+    /// The writer is through with what the chat gave it up to this number.
+    ChatSaved(u64),
+    /// One that was missing in the list.
+    ChatFound(smooth_core::chat::Chat),
     Icon(String, Option<Pixels>),
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),

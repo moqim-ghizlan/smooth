@@ -4,7 +4,7 @@ use crate::ai::{Ask, Call, CallResult, Event, Failure, Fault, Model, Part, Thoug
 use crate::date::Date;
 use crate::edit::joined;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// So many conversations are kept, and those with a star on top of that.
@@ -273,20 +273,29 @@ pub struct Index {
     pub left: Option<Left>,
     /// The highest number that was ever given away.
     pub last: u64,
+    /// Deleted, though their files may still be there: Windows does not delete what another program has open.
+    pub gone: BTreeSet<u64>,
 }
 impl Index {
     /// From the conversations themselves, if the list is lost.
     pub fn rebuild<'a>(all: impl Iterator<Item = &'a Chat>) -> Index {
         let chats: Vec<Head> = all.filter(|c| c.id != DRAFT && !c.is_empty()).map(Chat::head).collect();
-        Index { last: chats.iter().map(|c| c.id).max().unwrap_or(0), chats, left: None }
+        Index { last: chats.iter().map(|c| c.id).max().unwrap_or(0), chats, ..Default::default() }
     }
     /// What is in the folder counts: an entry without a file goes, and a file without an entry gets one. The computer may have
-    /// stopped between the two.
-    pub fn mend(&mut self, files: &[u64], read: impl Fn(u64) -> Option<Chat>) {
-        self.chats.retain(|h| files.contains(&h.id));
-        let lost: Vec<Chat> = files.iter().filter(|n| **n != DRAFT && self.get(**n).is_none()).filter_map(|n| read(*n).map(|c| Chat { id: *n, ..c })).collect();
-        self.chats.extend(Index::rebuild(lost.iter()).chats);
-        self.last = files.iter().copied().max().unwrap_or(0).max(self.last);
+    /// stopped between the two. Gives those without an entry: they have to be read, and are then `found`. What was deleted stays so,
+    /// and is remembered until nothing is left of it. `folders`: those with pictures.
+    pub fn mend(&mut self, files: &[u64], folders: &[u64]) -> Vec<u64> {
+        self.gone.retain(|n| files.contains(n) || folders.contains(n));
+        self.chats.retain(|h| files.contains(&h.id) && !self.gone.contains(&h.id));
+        self.last = files.iter().chain(folders).copied().max().unwrap_or(0).max(self.last);
+        files.iter().copied().filter(|n| *n != DRAFT && self.get(*n).is_none() && !self.gone.contains(n)).collect()
+    }
+    /// One that was not in the list. It may have been deleted while it was read.
+    pub fn found(&mut self, c: &Chat) {
+        if c.id != DRAFT && !c.is_empty() && self.get(c.id).is_none() && !self.gone.contains(&c.id) {
+            self.put(c);
+        }
     }
     pub fn get(&self, id: u64) -> Option<&Head> {
         self.chats.iter().find(|c| c.id == id)
@@ -523,6 +532,7 @@ impl Chats {
     /// it finds nothing any more.
     pub fn forget(&mut self, id: u64, now: i64) -> Option<u64> {
         self.index.chats.retain(|h| h.id != id);
+        self.index.gone.insert(id);
         self.open.remove(&id);
         self.before.take_if(|b| *b == id);
         self.unseen.take_if(|u| *u == id);
@@ -542,12 +552,14 @@ impl Chats {
     }
     /// The files are gone: what was not read from them is, too.
     pub fn only_open(&mut self) {
-        self.index.chats.retain(|h| self.open.contains_key(&h.id));
+        let index = &mut self.index;
+        index.gone.extend(index.chats.iter().map(|h| h.id).filter(|id| !self.open.contains_key(id)));
+        index.chats.retain(|h| self.open.contains_key(&h.id));
     }
-    /// Lets go of what is on the disk and not needed now.
-    pub fn close_others(&mut self) {
+    /// Lets go of what is on the disk and not needed now. `unwritten` are not there yet, and nobody else has them.
+    pub fn close_others(&mut self, unwritten: &BTreeSet<u64>) {
         let keep = [Some(self.shown), self.writing()];
-        self.open.retain(|id, _| keep.contains(&Some(*id)));
+        self.open.retain(|id, _| keep.contains(&Some(*id)) || unwritten.contains(id));
     }
     pub fn open(&self) -> impl Iterator<Item = &Chat> {
         self.open.values()
@@ -670,7 +682,7 @@ mod tests {
         assert!(!c.busy_here() && c.writing() == Some(1));
         assert_eq!(c.hear(6, &word("no"), 1002, false), Heard::Nothing, "of another answer");
         c.hear(7, &word("He"), 1002, false);
-        c.close_others();
+        c.close_others(&BTreeSet::new());
         c.hear(7, &word("re"), 1003, false);
         c.hear(7, &Event::End(Why::Done), 1004, false);
         assert!(c.shown().is_empty());
@@ -745,7 +757,7 @@ mod tests {
     #[test]
     fn of_too_many_the_oldest_go_but_not_those_with_a_star() {
         let head = |id: u64| Head { id, used: id as i64, kept: id == 1, ..Default::default() };
-        let mut c = Chats::new(Index { chats: (1..=201).map(head).collect(), left: None, last: 201 });
+        let mut c = Chats::new(Index { chats: (1..=201).map(head).collect(), last: 201, ..Default::default() });
         assert!(c.old(300, None).is_empty(), "the one with the star is on top");
         c.begin(300);
         c.say("x", 0, 300);
@@ -844,11 +856,37 @@ mod tests {
     fn the_list_follows_what_is_in_the_folder() {
         let chat = |id: u64| Chat { id, title: format!("{id}"), turns: vec![Said::new(Who::User, vec![Piece::Text("a".into())], 1)], ..Default::default() };
         let mut i = Index::rebuild([chat(1), chat(2)].iter());
-        i.mend(&[DRAFT, 2, 7, 9], |n| (n != 9).then(|| chat(n)));
+        assert_eq!(i.mend(&[DRAFT, 2, 7, 9], &[]), [7, 9]);
+        i.found(&chat(7));
         assert_eq!(i.chats.iter().map(|h| h.id).collect::<Vec<_>>(), [2, 7]);
         assert_eq!(i.last, 9, "a number that is taken on the disk is not given away again");
         let mut all = Index::default();
-        all.mend(&[3, 4], |n| Some(chat(n)));
-        assert_eq!((all.chats.len(), all.last), (2, 4), "also when the list is lost");
+        assert_eq!((all.mend(&[3, 4], &[]), all.last), (vec![3, 4], 4), "also when the list is lost");
+    }
+    #[test]
+    fn what_was_deleted_does_not_come_back_with_its_file() {
+        let chat = |id: u64| Chat { id, turns: vec![Said::new(Who::User, vec![Piece::Text("a".into())], 1)], ..Default::default() };
+        let mut c = Chats::new(Index::rebuild([chat(1), chat(2)].iter()));
+        c.forget(1, 5);
+        let mut i: Index = serde_json::from_str(&serde_json::to_string(&c.index).unwrap()).unwrap();
+        assert!(i.mend(&[1, 2], &[1]).is_empty());
+        i.found(&chat(1));
+        assert!(i.get(1).is_none() && i.gone.contains(&1));
+        i.mend(&[2], &[1]);
+        assert!(i.gone.contains(&1), "its pictures are still there");
+        i.mend(&[2], &[]);
+        assert!(i.gone.is_empty() && i.get(2).is_some());
+    }
+    #[test]
+    fn what_is_not_written_yet_is_not_let_go_of() {
+        let mut c = Chats::default();
+        for text in ["a", "b", "c"] {
+            c.begin(1);
+            c.say(text, 0, 1);
+        }
+        c.close_others(&BTreeSet::from([1]));
+        assert!(c.get(1).is_some() && c.get(2).is_none() && c.get(3).is_some());
+        c.close_others(&BTreeSet::new());
+        assert!(c.get(1).is_none());
     }
 }

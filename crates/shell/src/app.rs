@@ -574,7 +574,12 @@ impl App {
         };
         let writer = {
             let link = link.clone();
-            store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
+            store::Writer::new(move |u| {
+                link.send(match u {
+                    store::Undone::Write(p) => Msg::NotSaved(p),
+                    store::Undone::Remove(p) => Msg::NotRemoved(p),
+                })
+            })
         };
         let start_now = st.now;
         let mut a = App {
@@ -1946,6 +1951,9 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             Msg::NotSaved(p) => self.not_saved(&p),
+            Msg::NotRemoved(p) => self.chat_not_removed(p),
+            Msg::ChatSaved(n) => self.chat_saved(n),
+            Msg::ChatFound(c) => self.chat_found(&c),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
@@ -3223,7 +3231,11 @@ impl App {
             }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
-            What::Widget(Island::Chat) => self.set_field(Some(Field::Chat)),
+            What::Widget(Island::Chat) => {
+                // What was being written has to be there before the first key is.
+                self.load_chats();
+                self.set_field(Some(Field::Chat));
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

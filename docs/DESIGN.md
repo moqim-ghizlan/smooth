@@ -747,7 +747,8 @@ The panel is the one of its island (`What::Widget(Island::Chat)`), and opens wit
 - **What is sent.** The conversation, and a line that says that the answer is for a small panel and which day it is. Pictures are written anew as PNG, at most 1600 pixels wide or high, which also takes out the place where a photo was made.
 - **What the model can.** The list of models may say how much they read and whether they see pictures. It is kept in `ai-models.json` after somebody pressed *Test*, because to ask again would be to send something
   nobody wanted. What is not known is not claimed: then the question is sent, and a refusal is shown with the question still there.
-- **On the disk.** Sealed or not written at all (`store::write_sealed`), one file for each conversation, so that one that cannot be read costs only itself. The index is mended from the files. One that Windows cannot open is not deleted.
+- **On the disk.** Sealed or not written at all (`store::write_sealed`), one file for each conversation, so that one that cannot be read costs only itself. The index is mended from the files. One that Windows cannot open is not deleted. A conversation stays in memory until the writer has written it,
+  and the index remembers what was deleted (`gone`) until its files are, as another program may have them open.
 - **Painting.** Each message is laid out once and kept (`Laid`). While an answer comes, only the last one is laid out again, ten times a second at most; the end is followed only if it was in sight. Nothing blinks or turns while one waits.
 - **What an answer says** is text and nothing else. Links are `http` or `https` and show their real address, pictures in it are words, and the pill only tells that an answer is there, not even that while others see the screen.
 
