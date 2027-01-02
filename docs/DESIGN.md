@@ -706,6 +706,23 @@ place that holds the key and the only one that sends: `App::ask_ai` gives a numb
 - `web::send` works with the asynchronous side of WinHTTP, because a handle must not be closed while another thread is in a call with it.
   The thread that sends waits for a bell that `Stop` can ring too, and closes its handles itself.
 
+## The chat
+
+`core/chat.rs` decides what goes on and what is sent, `core/marks.rs` turns an answer into blocks, `shell/chat.rs` keeps the files and asks, and `views/chat.rs` draws.
+The panel is the one of its island (`What::Widget(Island::Chat)`), and opens without the island too.
+
+- **Which conversation.** Time counts from when the panel was closed, or from the end of an answer that came later. It is looked at when the panel opens, so there is no timer, and
+  nothing changes while somebody is reading. A new sign-in to Windows always begins a new one (`util::sign_in`); the time since the start of Windows would not do, as it goes on over a fast startup.
+- **Where an answer goes.** Each has its number, and `Chats` knows which conversation asked. What comes for one that was deleted is dropped, and the request is stopped.
+- **What is sent.** The conversation, and a line that says that the answer is for a small panel and which day it is. Pictures are written anew as PNG, at most 1600 pixels wide or high, which also takes out the place where a photo was made.
+- **What the model can.** The list of models may say how much they read and whether they see pictures. It is kept in `ai-models.json` after somebody pressed *Test*, because to ask again would be to send something
+  nobody wanted. What is not known is not claimed: then the question is sent, and a refusal is shown with the question still there.
+- **On the disk.** Sealed or not written at all (`store::write_sealed`), one file for each conversation, so that one that cannot be read costs only itself. The index is mended from the files. One that Windows cannot open is not deleted.
+- **Painting.** Each message is laid out once and kept (`Laid`). While an answer comes, only the last one is laid out again, ten times a second at most; the end is followed only if it was in sight. Nothing blinks or turns while one waits.
+- **What an answer says** is text and nothing else. Links are `http` or `https` and show their real address, pictures in it are words, and the pill only tells that an answer is there, not even that while others see the screen.
+
+What an AI may do one day goes the same way: `Piece::Call` and `Piece::Result` are kept in a conversation already, `Ask::tools` offers them, and a card would be one more `Part` in `views/chat.rs`.
+
 ## Files
 
 In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
@@ -717,6 +734,8 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `workspaces.json` | where windows were: the app, the screen and the place, never a title |
 | `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
 | `ai-key` | the key for an AI, sealed together with the service and the address it was given for; where that is impossible, as in a folder of one's own, it is in memory only. It goes with the program |
+| `ai-models.json` | the models that service offers, and what they can. It goes with the key |
+| `chats` | the conversations with an AI: `index.json`, one file for each, and a folder with its pictures; `0` is what is being written. All of it is sealed or not there |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
@@ -731,7 +750,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`, `chat`, `chat-empty`, `chat-waiting`, `chat-coming`, `chat-error`, `chat-stopped`, `chat-long`, `chat-full`, `chat-picture`, `chat-cut`, `chat-list`, `menu-chat`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

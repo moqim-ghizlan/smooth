@@ -70,6 +70,10 @@ searched with the engine you like, or with an address of your own.
 **On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
 Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
 
+**A chat with an AI** comes with a key of your own for OpenAI, Google Gemini or Claude, or with a service on your computer such as Ollama. Without one there is no trace
+of it. Give the key under *Settings → Assistant*, and open the chat by its name in Start or from its island. Answers appear while they are written, pictures can be pasted or dropped, and a new
+conversation begins by itself when you come back after a while. The ones before are in the list. Files other than pictures cannot be sent yet.
+
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
 this pace. Those who want more on the bar can have a ring with the symbol of the service for each account, numbers, names, and the session together
@@ -240,6 +244,7 @@ else talks to the network only once you switch it on:
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 | Assistant | your key, when you press *Test*, to the service you gave it for: OpenAI, Google, Anthropic or an address of your own. It answers with its list of models |
+| Chat | what you send, with the conversation and the pictures before it and today's date, to the same service. Nothing is sent before you press Send, and never your clipboard, your screen or your name |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
@@ -251,7 +256,9 @@ switch it on, Orca keep on your computer and from the status line of Claude Code
 also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in. Smooth signs in nowhere
 by itself, and never reads the keys of another program, nor those in environment variables. The only key it uses is the one you may give it yourself under
 *Settings → Assistant*: it is encrypted for your Windows account in a file of its own, `ai-key`, never in `config.toml` or in settings you save to a file,
-and goes only to the service and address you gave it for. Where it cannot be encrypted, as in a folder set with `SMOOTH_HOME`, it is forgotten when Smooth ends. The pictures of people in notifications come from the list of notifications Windows keeps, which
+and goes only to the service and address you gave it for. Where it cannot be encrypted, as in a folder set with `SMOOTH_HOME`, it is forgotten when Smooth ends. Your conversations
+and the pictures in them are in the folder `chats`, encrypted the same way, or only in memory where that is not possible. How long they stay is up to you. They also stay when you
+forget the key, so clear them first if they are to go as well. A picture that an answer mentions is not loaded, and a link opens only when you click it. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
 A program in the place of the taskbar sees more than most. None of this leaves your computer:

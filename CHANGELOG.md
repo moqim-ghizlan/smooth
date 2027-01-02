@@ -17,7 +17,14 @@ those who use Smooth: what they will notice, in plain words.
 
 - Give Smooth a key of your own for OpenAI, Google Gemini or Claude, or the address of a service that speaks like OpenAI, such as Ollama on your computer.
   It is under *Settings → Assistant*, where you can also test it and choose a model. The key is encrypted for your Windows account and goes only to the
-  service you gave it for. There is nothing to ask yet: this is the ground for what comes next. Without a key nothing changes.
+  service you gave it for. Without a key nothing changes.
+
+- Then there is a chat: type `Chat` in Start, or put its island on the bar. The answer appears while it is written, with lists, links and code you can copy.
+  Shift+Enter begins a new line. Paste a picture, drop one on the panel, or send a screenshot there from its card. Leave the chat for a quarter of an hour and the
+  next time it begins anew, with the last conversation one click away; the others are in the list. After Windows has started it always begins anew.
+
+- Conversations are encrypted for your Windows account and stay on your computer, for as long as you choose. Nothing is sent before you press Send, and then
+  only the conversation itself with its pictures, never your clipboard or your screen. You are told when the model cannot see pictures, as far as the service says so, and when a conversation gets too long for it.
 
 ### QR codes
 
