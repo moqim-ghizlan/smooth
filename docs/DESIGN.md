@@ -474,6 +474,11 @@ longer list for its own search, but it took 17 seconds to read the first time an
 Files come from the index of Windows. If wanted, they come from Everything instead while that program runs: it is asked with a message to its window and
 answers with one (`platform/files/everything.rs`). We never start it, and when it does not answer, the index does.
 
+Bookmarks are off at first. Then the files of Chrome, Edge and Brave are looked at when Start opens, read if they have changed, and kept in memory only.
+Nothing else in those folders is opened. What opens an address opens anything, also a file or a program, so `core/bookmarks.rs` lets only pages through.
+A result shows the name of the site and not the whole address, which can hold a token, and none of it gets into `habits.json`. The page opens in the
+default browser, whichever one the bookmark is from.
+
 Shortcuts on the desktop count as apps when they start a program and the Start menu does not have it. The names of files that programs keep for
 themselves, such as `node_modules`, are left out.
 

@@ -253,7 +253,8 @@ A program in the place of the taskbar sees more than most. None of this leaves y
   records a microphone or a camera, and only asks Windows which programs do.
 - **Screen.** Windows draws the previews of windows itself, without giving Smooth the pictures. Only the colour picker looks at the screen, at the one point
   under the pointer.
-- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
+- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the bookmarks of Chrome, Edge and Brave
+  if you want them in the search, the lists of games of Steam, and
   what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
   file beside it, and the shortcut to a recent file that you take off the list.
 

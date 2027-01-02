@@ -10,6 +10,9 @@ those who use Smooth: what they will notice, in plain words.
 - Type an appointment in Start, such as `Dentist tomorrow 3pm`, and Enter puts it in your calendar. With a day and no time it becomes a
   to-do. What you have planned is found there by its name, and opens the calendar at that day.
 
+- Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
+  read on your computer and go nowhere.
+
 ### Calendar
 
 - Events of your own can come back: `Gym every Monday 6pm`, `Rent every month on the 5th`, `Sport chaque lundi 18h`. Every day, week, month or
