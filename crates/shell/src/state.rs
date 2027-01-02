@@ -119,6 +119,8 @@ pub enum Menu {
     /// How much of the limits is on the bar.
     Limits,
     Stash(u64),
+    /// The question what of an event that comes back is to go, and the day it was asked on.
+    Series(Rc<OwnEvent>, Date),
     /// Whoever sent a notification, or only flashed.
     Sender(String, bool),
     /// A program that may have nothing but its icon in the notification area.
@@ -345,6 +347,9 @@ pub enum Act {
     Forecast(usize),
     Month,
     EventDelete(usize),
+    /// The same for one that comes back: that day of it, or all of them. It is named by all there is to know about it, as the
+    /// list can change while the menu asks.
+    SeriesDelete(Rc<OwnEvent>, Option<Date>),
     Field(Field),
     Submit(Field),
     Slide(Slide),
@@ -1520,6 +1525,15 @@ impl State {
         let once = self.own.iter().enumerate().filter(|(_, e)| !e.comes_back()).map(|(i, e)| (e.start, i, e));
         once.chain(self.again.iter().filter_map(|(start, i)| Some((*start, *i, self.own.get(*i)?))))
     }
+    /// Take one that comes back away, or only on that day. Not when it is no longer what somebody was asked about.
+    pub fn end_series(&mut self, e: &OwnEvent, day: Option<Date>) -> bool {
+        let Some(i) = self.own.iter().position(|o| o == e) else { return false };
+        match day {
+            Some(day) => self.own[i].except.push(day),
+            None => drop(self.own.remove(i)),
+        }
+        true
+    }
     /// For as long as what the calendars say is known. Everything that changes the events or the day asks for this, so that
     /// drawing does not have to.
     pub fn find_again(&mut self) {
@@ -1964,6 +1978,18 @@ pub mod tests {
         let v = st.agenda(d.add(14));
         assert_eq!((v[0].0, v[0].4), (d.add(14).at(18 * 60), Some(1)), "at the time of that day, with the number in the file");
         assert_eq!(st.next_event(), Some((d.at(18 * 60), "Gym")));
+        let counts = |st: &mut State| {
+            st.find_again();
+            [0, 1, 14, 21].map(|n| st.count(d.add(n), 9))
+        };
+        let (was, twin) = (st.own[1].clone(), OwnEvent { start: d.at(600), ..st.own[1].clone() });
+        assert!(st.end_series(&was, Some(d.add(14))));
+        assert_eq!(counts(&mut st), [1, 1, 0, 1]);
+        assert!(!st.end_series(&was, None), "it has changed since the menu asked");
+        st.own.push(twin);
+        let now = st.own[1].clone();
+        assert!(st.end_series(&now, None));
+        assert_eq!((counts(&mut st), st.own.len()), ([1, 1, 1, 1], 2), "the others stay");
     }
     #[test]
     fn query_includes_active_ime_preedit() {

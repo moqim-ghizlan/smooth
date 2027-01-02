@@ -4,7 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
 use smooth_core::start::Tile;
@@ -354,6 +354,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Series(e, day) => vec![
+            says(QUESTION, pair(tr("Delete"), &e.title)),
+            None,
+            bad(g::DELETE, tr("Only this day"), Act::SeriesDelete(e.clone(), Some(*day))),
+            bad(g::DELETE, tr("The whole series"), Act::SeriesDelete(e.clone(), None)),
+            i(g::CLOSE, tr("Cancel"), Act::None),
+        ],
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![

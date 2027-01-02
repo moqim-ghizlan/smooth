@@ -83,6 +83,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Only(_)
             | Act::RestartExplorer
             | Act::Keyboard(_)
+            | Act::SeriesDelete(..)
     )
 }
 
@@ -527,6 +528,11 @@ impl App {
                 self.set_field(None);
                 self.st.month ^= true;
                 self.dirty |= topic::VIEW;
+            }
+            Act::SeriesDelete(e, day) => {
+                if self.st.end_series(&e, day) {
+                    self.events_changed();
+                }
             }
             Act::EventDelete(i) => {
                 if i < self.st.own.len() {

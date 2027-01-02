@@ -7,6 +7,7 @@ use smooth_core::date::{countdown, minutes, part, Part};
 use smooth_core::i18n::{capital, pair, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
+use std::rc::Rc;
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
@@ -675,6 +676,17 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: usize, fixed: Option<usize>) {
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
 
+/// How often something with this rule comes back. Nothing for what only somebody who changed the file by hand can have.
+pub fn every(rule: &str) -> &'static str {
+    match rule {
+        "FREQ=DAILY" => tr("Every day"),
+        "FREQ=WEEKLY" => tr("Every week"),
+        "FREQ=MONTHLY" => tr("Every month"),
+        "FREQ=YEARLY" => tr("Every year"),
+        _ => "",
+    }
+}
+
 /// Where a row of the list of the day is.
 pub fn day_row(w: f32, i: usize) -> Rect {
     rect(0.0, i as f32 * EVENT, w, EVENT)
@@ -701,7 +713,14 @@ pub fn day(ui: &mut Ui) {
         r.cut_left(18.0);
         ui.text(when, r.cut_left(wide), 12.5, 600, c.dim);
         if let Some(k) = own {
-            ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+            let back = st.own.get(*k).filter(|e| e.comes_back());
+            let act = back.map_or(Act::EventDelete(*k), |e| Act::Open(What::Menu(Menu::Series(Rc::new(e.clone()), st.day))));
+            let close = ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), act);
+            if let Some(e) = back {
+                let often = every(e.repeat.as_deref().unwrap_or_default());
+                close.detail = [title, often].join(smooth_core::i18n::comma()).trim_end_matches(smooth_core::i18n::comma()).into();
+                ui.p.icon(g::REPEAT, r.cut_right(20.0), 11.0, c.faint);
+            }
         }
         if let Some(link) = link.as_ref().filter(|_| !past) {
             let w = ui.p.measure(tr("Join"), 12.5, 600) + 22.0;
@@ -823,6 +842,17 @@ mod tests {
         assert_eq!((list.h, total), (4.0 * EVENT, 7.0 * EVENT));
         let rows = easel.draw(&st, ctx, (list.w, total), day).spots;
         assert_eq!(rows.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 7);
+    }
+    #[test]
+    fn one_that_comes_back_does_not_go_without_a_question() {
+        let easel = Easel::new();
+        let mut st = state();
+        let gym = smooth_core::store::OwnEvent { title: "Gym".into(), start: st.day.at(600), repeat: Some("FREQ=WEEKLY".into()), ..Default::default() };
+        st.own = vec![smooth_core::store::OwnEvent { repeat: None, ..gym.clone() }, gym];
+        st.find_again();
+        let rows = easel.draw(&st, screen(1080.0), (420.0, 400.0), day).spots;
+        assert_eq!(rows.iter().filter(|s| matches!(s.act, Act::EventDelete(0))).count(), 1);
+        assert!(rows.iter().any(|s| matches!(&s.act, Act::Open(What::Menu(Menu::Series(e, d))) if **e == st.own[1] && *d == st.day) && s.detail.contains("Every week")));
     }
     #[test]
     fn the_month_of_the_clock_keeps_its_height() {
