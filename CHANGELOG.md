@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Start and search
+
+- Type an appointment in Start, such as `Dentist tomorrow 3pm`, and Enter puts it in your calendar. With a day and no time it becomes a
+  to-do. What you have planned is found there by its name, and opens the calendar at that day.
+
 ## 0.7.2
 
 Only repairs this time, more than 160 of them, and most were sent in by you.
