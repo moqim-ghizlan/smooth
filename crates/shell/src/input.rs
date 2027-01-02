@@ -745,7 +745,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        let back = slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) || self.stays_open() && self.in_panel(n, slot);
+        let back = slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit | What::Clone)) || self.stays_open() && self.in_panel(n, slot);
         if back && wins::foreground() != h {
             self.keep_open(h);
         }
@@ -1189,6 +1189,7 @@ impl App {
     }
     /// A list was moved, and nothing else has changed.
     fn rests(&mut self) {
+        self.clone_scrolled();
         if self.chat_scrolled() {
             self.dirty |= topic::CHAT;
         }

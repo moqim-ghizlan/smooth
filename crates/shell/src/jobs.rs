@@ -60,6 +60,8 @@ pub enum Msg {
     Given(Option<Box<smooth_core::workspaces::Workspace>>),
     /// A folder or a program for that field of the page for workspaces.
     Chosen(crate::edits::Part, String),
+    /// What is open, for the page with that number, and how many windows were left out.
+    Cloned(u64, Box<smooth_core::clone::Found>, usize),
     Output(Output),
     /// What an earlier copy of us has started.
     Found(crate::runs::Found),

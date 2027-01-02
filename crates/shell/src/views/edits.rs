@@ -33,7 +33,7 @@ pub fn kind_name(k: Kind) -> &'static str {
     }
 }
 /// The fields of a step, and what they are called.
-fn fields(k: Kind) -> Vec<(Part, &'static str)> {
+pub fn fields(k: Kind) -> Vec<(Part, &'static str)> {
     let mut v = match k {
         Kind::App => vec![(Part::Main, tr("App")), (Part::More, tr("Arguments"))],
         Kind::Server | Kind::Command => vec![(Part::Main, tr("Command"))],
@@ -48,7 +48,7 @@ fn fields(k: Kind) -> Vec<(Part, &'static str)> {
     v
 }
 /// An example, which is the same in every language.
-fn example(k: Option<Kind>, p: Part) -> &'static str {
+pub fn example(k: Option<Kind>, p: Part) -> &'static str {
     match (k, p) {
         (Some(Kind::App), Part::Main) => "code",
         (Some(Kind::App), Part::More) => "-n .",

@@ -5,6 +5,7 @@ mod app;
 mod ask;
 mod chat;
 mod clips;
+mod clone;
 mod corners;
 mod drop;
 mod edits;

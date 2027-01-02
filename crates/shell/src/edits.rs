@@ -196,7 +196,7 @@ impl App {
         self.workspaces_changed();
         self.open(What::Workspaces, None, None);
     }
-    fn pick(&mut self, part: Part) {
+    pub fn pick(&mut self, part: Part) {
         let link = self.link.clone();
         util::thread("pick", move || {
             if let Some(p) = if part == Part::Main { crate::pick::program() } else { crate::pick::folder() } {
@@ -205,6 +205,9 @@ impl App {
         });
     }
     pub fn picked_for(&mut self, part: Part, path: String) {
+        if self.panel() == Some(&What::Clone) {
+            return self.clone_picked(part, path);
+        }
         // The field may be gone, or about another step.
         let there = self.st.editing.as_ref().is_some_and(|e| match part {
             Part::Name | Part::Folder => e.step.is_none(),

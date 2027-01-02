@@ -1423,7 +1423,7 @@ impl App {
                     if menu {
                         self.close_menu();
                     }
-                    if self.stays_open() || matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) {
+                    if self.stays_open() || matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit | What::Clone)) {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
                     }
@@ -2150,6 +2150,7 @@ impl App {
             Msg::Checked(w, problems) => self.checked(*w, problems),
             Msg::Given(w) => self.given(w.map(|w| *w)),
             Msg::Chosen(part, path) => self.picked_for(part, path),
+            Msg::Cloned(turn, found, raised) => self.cloned(turn, *found, raised),
             Msg::Output(o) => self.output(o),
             Msg::Found(all) => self.found_runs(all),
             // They may have been switched off while they were read.
@@ -3093,6 +3094,9 @@ impl App {
         if what != What::Start {
             self.st.start_folder = None;
         }
+        if !matches!(what, What::Clone | What::Menu(_)) {
+            self.end_clone();
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -3316,6 +3320,7 @@ impl App {
         match p.what {
             What::Switcher => self.clear_switch(),
             What::Start => self.theirs.closed(),
+            What::Clone => self.end_clone(),
             _ => {}
         }
         self.commit_field();

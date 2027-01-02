@@ -27,7 +27,8 @@ pub fn draw(ui: &mut Ui) {
     ui.icon_button(rect(head.right() - 26.0, head.y - 3.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
     ui.icon_button(rect(head.right() - 60.0, head.y - 3.0, 30.0, 30.0), g::FILE, tr("Load…"), Act::LoadWorkspace);
     ui.icon_button(rect(head.right() - 94.0, head.y - 3.0, 30.0, 30.0), g::ADD, tr("New workspace"), Act::Edits(crate::edits::Edit::New));
-    ui.text(tr("Workspaces"), rect(head.x, head.y, head.w - 102.0, 24.0), 17.0, 600, c.text);
+    ui.icon_button(rect(head.right() - 128.0, head.y - 3.0, 30.0, 30.0), g::LAYERS, tr("From what is open"), Act::Clone(crate::clone::Do::Begin));
+    ui.text(tr("Workspaces"), rect(head.x, head.y, head.w - 136.0, 24.0), 17.0, 600, c.text);
     ui.field(a.cut_bottom(FIELD), Field::Workspace, if st.renames.is_some() { tr("Rename") } else { tr("Name for the open windows") }, Some(g::ADD), 13.0);
     a.cut_bottom(12.0);
     if st.workspaces.is_empty() {
