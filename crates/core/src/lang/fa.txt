@@ -131,6 +131,7 @@ Stash = حافظه موقت
 To do = کارها
 Notifications = اعلان‌ها
 Add a to-do = افزودن کار
+Add to the calendar = افزودن به تقویم
 Nothing here yet = هنوز چیزی اینجا نیست
 What you copy waits here for you = آنچه کپی می‌کنید اینجا منتظر می‌ماند
 All done = همه انجام شد

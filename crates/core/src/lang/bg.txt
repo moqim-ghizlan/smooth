@@ -129,6 +129,7 @@ Stash = Запазени
 To do = Задачи
 Notifications = Известия
 Add a to-do = Добавяне на задача
+Add to the calendar = Добавяне в календара
 Nothing here yet = Тук още няма нищо
 What you copy waits here for you = Копираното те чака тук
 All done = Всичко е готово

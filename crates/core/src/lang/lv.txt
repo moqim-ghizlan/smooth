@@ -128,6 +128,7 @@ Stash = Krātuve
 To do = Uzdevumi
 Notifications = Paziņojumi
 Add a to-do = Pievienot uzdevumu
+Add to the calendar = Pievienot kalendāram
 Nothing here yet = Šeit vēl nekā nav
 What you copy waits here for you = Šeit tevi gaida viss, ko nokopē
 All done = Viss padarīts

@@ -335,6 +335,13 @@ pub enum Act {
     NotesClear,
     CopyCode,
     Day(Date),
+    /// Open the calendar at that day.
+    ShowDay(Date),
+    /// Open the home panel with that list.
+    ShowTab(Tab),
+    /// Note down what was typed in Start. Without a time: whether it is a thing to do, or an event of the whole day.
+    /// The words and not what they mean, as that is another day after midnight.
+    Jot(String, bool),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -1063,6 +1070,18 @@ impl State {
     }
     pub fn long_date(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::long_date(day), |d| i18n::weekday_and_day(day.weekday(), &d.number, &d.month))
+    }
+    /// A day and maybe a time in full, for what is not shown beside a calendar: with the year if it is not within twelve months.
+    pub fn when(&self, day: Date, minutes: Option<i64>) -> String {
+        let today = self.today();
+        let mut s = if day == today { tr("Today").to_string() } else { i18n::capital(&self.long_date(day)) };
+        if !(-180..365).contains(&(day.days() - today.days())) {
+            s += &format!(" {}", self.dated(day).map_or_else(|| day.y.to_string(), |d| d.year.clone()));
+        }
+        if let Some(m) = minutes {
+            s += &format!(" · {}", self.clock(m));
+        }
+        s
     }
     pub fn month_year(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::month_year(day), |d| i18n::month_and_year(&d.title, &d.year))

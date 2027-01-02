@@ -131,6 +131,7 @@ Stash = المحفوظات
 To do = المهام
 Notifications = الإشعارات
 Add a to-do = إضافة مهمة
+Add to the calendar = إضافة إلى التقويم
 Nothing here yet = لا شيء هنا بعد
 What you copy waits here for you = ستجد هنا ما تنسخه
 All done = أُنجزت كل المهام

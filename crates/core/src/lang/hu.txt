@@ -123,6 +123,7 @@ Stash = Gyűjtő
 To do = Teendők
 Notifications = Értesítések
 Add a to-do = Teendő hozzáadása
+Add to the calendar = Hozzáadás a naptárhoz
 Nothing here yet = Még nincs itt semmi
 What you copy waits here for you = Amit másolsz, itt vár rád
 All done = Minden kész

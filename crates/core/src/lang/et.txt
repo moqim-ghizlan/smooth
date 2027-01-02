@@ -126,6 +126,7 @@ Stash = Hoidla
 To do = Ülesanded
 Notifications = Teavitused
 Add a to-do = Lisa ülesanne
+Add to the calendar = Lisa kalendrisse
 Nothing here yet = Siin pole veel midagi
 What you copy waits here for you = Kopeeritu ootab sind siin
 All done = Kõik tehtud

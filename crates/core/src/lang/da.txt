@@ -126,6 +126,7 @@ Stash = Samling
 To do = Opgaver
 Notifications = Meddelelser
 Add a to-do = Tilføj en opgave
+Add to the calendar = Føj til kalenderen
 Nothing here yet = Intet her endnu
 What you copy waits here for you = Det, du kopierer, venter her på dig
 All done = Alt er klaret

@@ -127,6 +127,7 @@ Stash = Talletetut
 To do = Tehtävät
 Notifications = Ilmoitukset
 Add a to-do = Lisää tehtävä
+Add to the calendar = Lisää kalenteriin
 Nothing here yet = Täällä ei ole vielä mitään
 What you copy waits here for you = Kopioimasi asiat odottavat sinua täällä
 All done = Kaikki tehty

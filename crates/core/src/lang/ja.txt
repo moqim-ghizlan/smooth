@@ -125,6 +125,7 @@ Stash = 一時保管
 To do = やること
 Notifications = 通知
 Add a to-do = やることを追加
+Add to the calendar = カレンダーに追加
 Nothing here yet = まだ何もありません
 What you copy waits here for you = コピーしたものがここに残ります
 All done = すべて完了

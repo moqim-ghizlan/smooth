@@ -127,6 +127,7 @@ Stash = รายการที่เก็บไว้
 To do = สิ่งที่ต้องทำ
 Notifications = การแจ้งเตือน
 Add a to-do = เพิ่มสิ่งที่ต้องทำ
+Add to the calendar = เพิ่มลงในปฏิทิน
 Nothing here yet = ยังไม่มีรายการ
 What you copy waits here for you = สิ่งที่คุณคัดลอกจะรออยู่ที่นี่
 All done = เสร็จหมดแล้ว

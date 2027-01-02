@@ -125,6 +125,7 @@ Stash = Schowek
 To do = Do zrobienia
 Notifications = Powiadomienia
 Add a to-do = Dodaj zadanie
+Add to the calendar = Dodaj do kalendarza
 Nothing here yet = Jeszcze nic tu nie ma
 What you copy waits here for you = Tu czeka to, co skopiujesz
 All done = Wszystko zrobione

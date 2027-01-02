@@ -122,6 +122,7 @@ Stash = संग्रह
 To do = काम की सूची
 Notifications = सूचनाएँ
 Add a to-do = काम जोड़ें
+Add to the calendar = कैलेंडर में जोड़ें
 Nothing here yet = यहाँ अभी कुछ नहीं है
 What you copy waits here for you = आप जो कॉपी करेंगे, वह यहाँ मिलेगा
 All done = सब हो गया

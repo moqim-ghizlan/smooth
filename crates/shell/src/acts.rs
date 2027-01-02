@@ -499,6 +499,25 @@ impl App {
                 self.st.day = d;
                 self.dirty |= topic::VIEW;
             }
+            Act::ShowDay(d) => {
+                // Opening it goes to today.
+                self.act(Act::Open(What::Calendar), at);
+                self.st.day = d;
+            }
+            Act::ShowTab(t) => {
+                self.act(Act::Tab(t), at);
+                self.act(Act::Open(What::Home), at);
+            }
+            Act::Jot(text, todo) => {
+                let Some(e) = quickadd::noted(&text, self.st.today()) else { return };
+                if self.panel() == Some(&What::Start) {
+                    self.close(true);
+                }
+                let (title, when) = (e.title.clone(), self.st.when(e.day, e.minutes));
+                self.note_down(e, todo);
+                // It was a free sentence: whoever typed it can see at a glance how it was taken.
+                self.say(&title, &when);
+            }
             Act::Forecast(n) => {
                 self.st.forecast = n;
                 self.dirty |= topic::VIEW;

@@ -129,6 +129,7 @@ Stash = Mục đã lưu
 To do = Việc cần làm
 Notifications = Thông báo
 Add a to-do = Thêm việc cần làm
+Add to the calendar = Thêm vào lịch
 Nothing here yet = Chưa có gì ở đây
 What you copy waits here for you = Những gì bạn sao chép sẽ nằm ở đây
 All done = Tất cả đã xong

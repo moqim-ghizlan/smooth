@@ -126,6 +126,7 @@ Stash = Samling
 To do = Att göra
 Notifications = Aviseringar
 Add a to-do = Lägg till en uppgift
+Add to the calendar = Lägg till i kalendern
 Nothing here yet = Inget här ännu
 What you copy waits here for you = Det du kopierar väntar här på dig
 All done = Allt klart

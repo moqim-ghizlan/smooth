@@ -128,6 +128,7 @@ Stash = Odkladisko
 To do = Úlohy
 Notifications = Oznámenia
 Add a to-do = Pridať úlohu
+Add to the calendar = Pridať do kalendára
 Nothing here yet = Zatiaľ tu nič nie je
 What you copy waits here for you = Tu na vás čaká, čo skopírujete
 All done = Všetko hotové

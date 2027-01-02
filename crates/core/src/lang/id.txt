@@ -125,6 +125,7 @@ Stash = Simpanan
 To do = Tugas
 Notifications = Pemberitahuan
 Add a to-do = Tambah tugas
+Add to the calendar = Tambahkan ke kalender
 Nothing here yet = Belum ada apa-apa di sini
 What you copy waits here for you = Yang Anda salin menunggu di sini
 All done = Semua beres

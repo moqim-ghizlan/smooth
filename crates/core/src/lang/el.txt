@@ -126,6 +126,7 @@ Stash = Φύλαξη
 To do = Εκκρεμότητες
 Notifications = Ειδοποιήσεις
 Add a to-do = Προσθήκη εκκρεμότητας
+Add to the calendar = Προσθήκη στο ημερολόγιο
 Nothing here yet = Τίποτα εδώ ακόμα
 What you copy waits here for you = Ό,τι αντιγράφεις σε περιμένει εδώ
 All done = Όλα έγιναν

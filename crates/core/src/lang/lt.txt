@@ -128,6 +128,7 @@ Stash = Saugykla
 To do = Užduotys
 Notifications = Pranešimai
 Add a to-do = Pridėti užduotį
+Add to the calendar = Pridėti į kalendorių
 Nothing here yet = Čia dar nieko nėra
 What you copy waits here for you = Čia tavęs laukia tai, ką kopijuoji
 All done = Viskas atlikta

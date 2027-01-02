@@ -125,6 +125,7 @@ Stash = 暂存区
 To do = 待办
 Notifications = 通知
 Add a to-do = 添加待办事项
+Add to the calendar = 添加到日历
 Nothing here yet = 暂无内容
 What you copy waits here for you = 复制的内容会显示在这里
 All done = 全部完成

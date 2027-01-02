@@ -126,6 +126,7 @@ Stash = Appunti
 To do = Da fare
 Notifications = Notifiche
 Add a to-do = Aggiungi attività
+Add to the calendar = Aggiungi al calendario
 Nothing here yet = Ancora nulla qui
 What you copy waits here for you = Ciò che copi apparirà qui
 All done = Tutto fatto

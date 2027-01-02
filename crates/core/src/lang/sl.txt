@@ -128,6 +128,7 @@ Stash = Shranjeno
 To do = Opravila
 Notifications = Obvestila
 Add a to-do = Dodaj opravilo
+Add to the calendar = Dodaj v koledar
 Nothing here yet = Tu še ni ničesar
 What you copy waits here for you = Kar kopiraš, te čaka tukaj
 All done = Vse opravljeno

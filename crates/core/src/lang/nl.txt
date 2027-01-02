@@ -127,6 +127,7 @@ Stash = Bewaard
 To do = Taken
 Notifications = Meldingen
 Add a to-do = Taak toevoegen
+Add to the calendar = Toevoegen aan agenda
 Nothing here yet = Nog niets hier
 What you copy waits here for you = Wat je kopieert, wacht hier op je
 All done = Alles gedaan

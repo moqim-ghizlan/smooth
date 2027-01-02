@@ -127,6 +127,7 @@ Stash = Сақталғандар
 To do = Істер
 Notifications = Хабарландырулар
 Add a to-do = Іс қосу
+Add to the calendar = Күнтізбеге қосу
 Nothing here yet = Әзірге бос
 What you copy waits here for you = Көшіргеніңіз осында сақталады
 All done = Бәрі орындалды

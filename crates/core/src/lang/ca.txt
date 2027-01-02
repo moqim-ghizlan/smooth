@@ -130,6 +130,7 @@ Stash = Retalls
 To do = Tasques
 Notifications = Notificacions
 Add a to-do = Afegeix una tasca
+Add to the calendar = Afegeix al calendari
 Nothing here yet = Encara no hi ha res
 What you copy waits here for you = Aquí hi trobaràs el que copiïs
 All done = Tot fet

@@ -124,6 +124,7 @@ Stash = Păstrate
 To do = De făcut
 Notifications = Notificări
 Add a to-do = Adaugă o sarcină
+Add to the calendar = Adaugă în calendar
 Nothing here yet = Încă nimic aici
 What you copy waits here for you = Ce copiezi te așteaptă aici
 All done = Totul e gata

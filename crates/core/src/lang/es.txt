@@ -129,6 +129,7 @@ Stash = Portapapeles
 To do = Pendientes
 Notifications = Notificaciones
 Add a to-do = Añadir una tarea
+Add to the calendar = Añadir al calendario
 Nothing here yet = Todavía no hay nada aquí
 What you copy waits here for you = Lo que copies te espera aquí
 All done = Todo hecho
