@@ -354,6 +354,8 @@ pub struct Assistant {
     pub address: String,
     /// Empty until somebody chooses one. None is chosen for them: some cost many times as much as others.
     pub model: String,
+    /// It may look at the workspaces and ask for changes, see `ai::tools`. Off, it does not even learn that there are any.
+    pub workspaces: bool,
 }
 
 choice!(
@@ -2343,7 +2345,7 @@ mod tests {
     fn which_ai_answers_is_read_line_by_line() {
         use crate::ai::Service;
         let c = Config::parse("[assistant]\nservice = \"other\"\naddress = \"http://localhost:11434\"\nmodel = \"llama\"\n");
-        assert_eq!(c.assistant, Assistant { service: Service::Other, address: "http://localhost:11434".into(), model: "llama".into() });
+        assert_eq!(c.assistant, Assistant { service: Service::Other, address: "http://localhost:11434".into(), model: "llama".into(), workspaces: false });
         assert_eq!(Config::parse(&c.text().unwrap()).assistant, c.assistant);
         let c = Config::parse("[assistant]\nservice = \"somebody\"\nmodel = \"x\"\nkey = \"never read\"\n");
         assert_eq!(c.assistant, Assistant { model: "x".into(), ..Default::default() });

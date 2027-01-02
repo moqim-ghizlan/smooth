@@ -22,7 +22,7 @@ const SHELLS: f32 = 42.0;
 const NOTE: f32 = 36.0;
 const FOOT: f32 = 38.0;
 
-fn kind_name(k: Kind) -> &'static str {
+pub fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::App => tr("App"),
         Kind::Server => tr("Server"),

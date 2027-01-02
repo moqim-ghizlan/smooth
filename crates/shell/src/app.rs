@@ -137,6 +137,8 @@ pub enum Tick {
     /// More of an answer has come than is shown, and than is written down.
     Chat,
     ChatSave,
+    /// What is on a card was there long enough to be seen.
+    ChatCard,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// Does a banner that was put away have to come back?
@@ -1125,6 +1127,7 @@ impl App {
             Tick::Paste => self.go_on_pasting(),
             Tick::Chat => self.dirty |= topic::CHAT,
             Tick::ChatSave => self.save_chats(),
+            Tick::ChatCard => self.card_ripe(),
             Tick::Land => self.land(),
             Tick::Banner => {
                 if self.banner.missed() {

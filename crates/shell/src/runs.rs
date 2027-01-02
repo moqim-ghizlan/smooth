@@ -148,7 +148,10 @@ impl App {
         self.st.runs.retain(|l| l.workspace.id != id);
         let (live, todo) = Live::begin(w);
         self.st.runs.push(live);
-        self.open(What::Run(id), None, None);
+        // A question in the chat would be gone with it.
+        if !self.card_shown() {
+            self.open(What::Run(id), None, None);
+        }
         self.run_on(id, todo);
     }
     fn review(&mut self, workspace: Workspace, problems: Vec<(u32, Problem)>) {

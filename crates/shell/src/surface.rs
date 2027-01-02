@@ -604,6 +604,10 @@ impl Page {
                 } else if let Some(old) = was {
                     self.drop_part(&old.clip);
                     b.scroll = if old.day == day { old.scroll.clamp(0.0, b.limit()) } else { 0.0 };
+                    if end {
+                        // What was brought to the middle of a conversation once is left alone as the rest grows.
+                        b.centre = old.centre;
+                    }
                     glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
                     if end && old.at_end() && b.scroll != b.limit() {
                         b.scroll = b.limit();

@@ -6,11 +6,17 @@ use smooth_compose::painter::Shared;
 use smooth_compose::{Look, Passage};
 use smooth_core::ai::{Fault, Who};
 use smooth_core::chat::{age, Age, Head, Hurdle, Room, Said, State as Came, DRAFT};
-use smooth_core::color::Color;
+use smooth_core::color::{Color, Palette};
 use smooth_core::date::Date;
-use smooth_core::i18n::tr;
+use smooth_core::deeds::{Card, Deal, Deed, Mark as Row, Stand};
+use smooth_core::edits::Kind as Does;
+use smooth_core::i18n::{comma, pair, plural, tr};
 use smooth_core::marks::{read, rtl, Block, Mark, Rich};
+use smooth_core::runs::Live;
+use smooth_core::steps::{plainly, Shell, Step, What as Doing};
+use smooth_core::workspaces::Workspace;
 use smooth_core::{rect, Rect};
+use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
@@ -30,6 +36,8 @@ const GROUP: f32 = 30.0;
 /// Around what somebody has written.
 const ROUND: f32 = 14.0;
 const PICTURE: (f32, f32) = (112.0, 84.0);
+/// A line about what was done.
+const DEED: f32 = 34.0;
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let (w, h) = if st.cfg.chat.large { (640.0f32, 760.0f32) } else { (420.0, 560.0) };
@@ -48,6 +56,16 @@ struct Message {
     stamp: u64,
     parts: Vec<(Rect, Part)>,
     h: f32,
+}
+impl Message {
+    /// With what is free below it. Of what cannot be seen nothing is left at all.
+    fn room(&self) -> f32 {
+        if self.h > 0.0 {
+            self.h + GAP
+        } else {
+            0.0
+        }
+    }
 }
 enum Part {
     Plate,
@@ -73,12 +91,32 @@ enum Part {
     Copy,
     Again,
     Edit,
+    /// What was done for the AI, by its number.
+    Deed(u32),
+    /// Around what has to be read before something is done, with all of it in words.
+    Card(String),
+    Icon(char, Tone),
+    /// The buttons of a card. They say what happens.
+    Answers(u32, Deal),
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Tone {
     Plain,
     Dim,
+    Good,
+    Warn,
     Bad,
+}
+impl Tone {
+    fn of(self, c: &Palette) -> Color {
+        match self {
+            Tone::Plain => c.text,
+            Tone::Dim => c.dim,
+            Tone::Good => c.good,
+            Tone::Warn => c.warn,
+            Tone::Bad => c.bad,
+        }
+    }
 }
 
 /// Puts the parts of a message below each other.
@@ -208,6 +246,16 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
         }
         b.block(block, w, &mut nth);
     }
+    for d in s.deeds() {
+        b.y += if b.y > 0.0 { 8.0 } else { 0.0 };
+        match &d.card {
+            Some(c) if d.stand == Stand::Waiting => card(b, d, c, w),
+            _ => {
+                b.parts.push((rect(0.0, b.y, w, DEED), Part::Deed(d.no)));
+                b.y += DEED;
+            }
+        }
+    }
     if coming {
         if blocks.is_empty() {
             b.parts.push((rect(0.0, b.y, 40.0, LINE), Part::Wait));
@@ -215,12 +263,13 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
         }
         return;
     }
-    let gap = if blocks.is_empty() { 0.0 } else { 8.0 };
+    let done = s.deeds().next().is_some();
+    let gap = if blocks.is_empty() && !done { 0.0 } else { 8.0 };
     let (says, tone) = match &s.state {
         Came::Stopped => (tr("Stopped"), Tone::Dim),
         Came::Long => (tr("The model had no room for the rest"), Tone::Dim),
         Came::Refused => (tr("The service does not answer this"), Tone::Dim),
-        Came::Halted => (tr("Stopped"), Tone::Dim),
+        Came::Halted => (tr("Stopped: the AI went round in circles"), Tone::Dim),
         Came::Failed(f) => (f.fault.text(), Tone::Bad),
         Came::Whole | Came::Coming => ("", Tone::Dim),
     };
@@ -238,6 +287,10 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
             b.plain(&f.said, SMALL, w, Tone::Dim);
         }
     }
+    if done {
+        // What was done is not done again, and the words before it lead to it.
+        return;
+    }
     b.y += 4.0;
     let mut x = -6.0;
     if !s.silent() {
@@ -251,6 +304,134 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
     b.y += if x > 0.0 { 26.0 } else { 0.0 };
 }
 
+/// What is done, in a word.
+fn verb(d: Deal) -> (char, &'static str) {
+    match d {
+        Deal::List | Deal::Read | Deal::Status => (g::SEE, tr("Read by the AI")),
+        Deal::Create => (g::ADD, tr("New workspace")),
+        Deal::Change => (g::EDIT, tr("Edit")),
+        Deal::Copy => (g::COPY, tr("Duplicate")),
+        Deal::Delete => (g::DELETE, tr("Delete")),
+        Deal::Start => (g::PLAY, tr("Start")),
+        Deal::Stop => (g::STOP, tr("Stop")),
+        Deal::Close => (g::CLOSE, tr("Close everything")),
+        Deal::Force => (g::STOP, tr("End")),
+        Deal::Unclear => (g::INFO, tr("Workspaces")),
+    }
+}
+/// All that has to be known before the click. It comes from what was checked, never from what the AI says about it, and nothing of it
+/// is cut, however long that gets.
+fn card(b: &mut Build, d: &Deed, card: &Card, w: f32) {
+    const IN: f32 = 14.0;
+    let (from, place, inner) = (b.y, b.parts.len(), w - 2.0 * IN);
+    b.y += 12.0;
+    let all = RefCell::new(vec![]);
+    let line = |b: &mut Build, x: f32, text: String, size: f32, weight: u16, tone: Tone| {
+        let part = b.text(&Rich { text: text.clone(), marks: vec![] }, size, weight, inner - x, tone);
+        b.put(IN + x, inner - x, part);
+        all.borrow_mut().push(text);
+    };
+    b.parts.push((rect(IN, b.y, 18.0, 20.0), Part::Icon(g::SHIELD, Tone::Warn)));
+    line(b, 26.0, pair(verb(card.deal).1, plainly(&card.name())), 15.0, 600, Tone::Plain);
+    b.y += 5.0;
+    let whole = matches!(card.deal, Deal::Create | Deal::Change | Deal::Copy | Deal::Start);
+    let w = card.now.as_ref().or(card.was.as_ref());
+    if whole && w.is_some_and(|w| !w.steps.is_empty()) {
+        line(b, 0.0, tr("Read all of it first: it can do anything you can do on this computer").into(), 12.5, 400, Tone::Warn);
+        b.y += 3.0;
+    }
+    if card.deal == Deal::Force {
+        line(b, 0.0, tr("What is not saved in it is lost").into(), 12.5, 400, Tone::Warn);
+    }
+    let was = card.was.as_ref().filter(|_| matches!(card.deal, Deal::Change | Deal::Copy));
+    let moved = |of: fn(&Workspace) -> &str| {
+        let now = plainly(of(w?));
+        match was.map(|w| plainly(of(w))).filter(|a| *a != now) {
+            Some(a) => Some((format!("{} → {}", if a.is_empty() { "–" } else { &a }, if now.is_empty() { "–" } else { &now }), true)),
+            None => (!now.is_empty()).then_some((now, false)),
+        }
+    };
+    if let Some((t, _)) = moved(|w| &w.name).filter(|m| m.1) {
+        line(b, 0.0, pair(tr("Name"), t), 12.5, 400, Tone::Plain);
+    }
+    if let Some((t, new)) = moved(|w| &w.folder).filter(|_| card.deal != Deal::Force) {
+        line(b, 0.0, pair(tr("Folder"), t), 12.5, 400, if new { Tone::Plain } else { Tone::Dim });
+    }
+    if let Some(w) = w.filter(|w| !w.windows.is_empty() && card.deal != Deal::Force) {
+        line(b, 0.0, plural(w.windows.len() as u64, "window", "windows"), 12.5, 400, Tone::Dim);
+    }
+    for (mark, s) in card.rows().into_iter().filter(|_| card.deal != Deal::Force) {
+        b.y += 9.0;
+        let (sign, tone) = match mark {
+            Row::Same => (None, Tone::Dim),
+            Row::New => (Some("+"), Tone::Good),
+            Row::Gone => (Some("−"), Tone::Bad),
+        };
+        let mut x = 0.0;
+        if card.deal == Deal::Change {
+            if let Some(part) = sign.and_then(|t| b.text(&Rich { text: t.into(), marks: vec![] }, 15.0, 600, 14.0, tone)) {
+                b.parts.push((rect(IN, b.y - 1.0, 14.0, 20.0), part));
+            }
+            x = 16.0;
+        }
+        b.parts.push((rect(IN + x, b.y, 16.0, 18.0), Part::Icon(super::runs::sign(s), tone)));
+        x += 24.0;
+        // Of what goes with the whole of it, the name is enough.
+        let (title, what) = (plainly(&s.title()), s.whole());
+        if title != what || !whole {
+            line(b, x, title, 13.0, 600, if mark == Row::Gone { Tone::Dim } else { Tone::Plain });
+        }
+        if !whole {
+            continue;
+        }
+        // A command is read from the left in every language.
+        if let Ok(p) = b.sh.passage(&what, CODE, 400, inner - x, false, true, &[]) {
+            let tone = if mark == Row::Gone { Tone::Dim } else { Tone::Plain };
+            b.put(IN + x, inner - x, Some(Part::Text { p, tone, links: vec![], codes: vec![] }));
+        }
+        let of = if mark == Row::Gone { card.was.as_ref() } else { w };
+        all.borrow_mut().push(what);
+        line(b, x, details(of, s), SMALL, 400, Tone::Dim);
+        if secret(s) {
+            line(b, x, tr("There may be a password in it").into(), SMALL, 400, Tone::Warn);
+        }
+    }
+    if card.deal == Deal::Change && b.st.live(d.id).is_some_and(Live::alive) {
+        b.y += 9.0;
+        line(b, 0.0, tr("Takes effect at the next start").into(), 12.5, 400, Tone::Dim);
+    }
+    b.y += 12.0;
+    b.parts.push((rect(IN, b.y, inner, 32.0), Part::Answers(d.no, card.deal)));
+    b.y += 32.0 + 12.0;
+    b.parts.insert(place, (rect(0.0, from, inner + 2.0 * IN, b.y - from), Part::Card(all.borrow().join("\n"))));
+}
+fn secret(s: &Step) -> bool {
+    !Workspace { steps: vec![s.clone()], ..Default::default() }.secrets().is_empty()
+}
+/// How a step is started, and where.
+fn details(w: Option<&Workspace>, s: &Step) -> String {
+    let mut v: Vec<String> = Does::of(&s.what).map(|k| super::edits::kind_name(k).to_string()).into_iter().collect();
+    match &s.what {
+        Doing::Run { shell, shown, .. } => {
+            v.extend(match shell {
+                Shell::PowerShell => Some("PowerShell".to_string()),
+                Shell::Cmd => Some("cmd".to_string()),
+                Shell::None => None,
+            });
+            v.extend(shown.then(|| tr("In a window of its own").to_string()));
+        }
+        Doing::Port { within, .. } => v.push(pair(tr("Seconds"), within)),
+        _ => {}
+    }
+    if let Some(f) = w.filter(|_| s.folder.is_some()).map(|w| w.folder_of(s)).filter(|f| !f.is_empty()) {
+        v.push(pair(tr("Folder"), plainly(&f)));
+    }
+    if s.waits != s.what.waits() {
+        v.push(if s.waits { tr("The next step waits for it") } else { tr("The next step does not wait") }.into());
+    }
+    v.join(comma())
+}
+
 /// Lays out what is new, and says how high all of it is.
 fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
     let (chat, busy) = (st.chat.all.shown(), st.chat.all.busy_here());
@@ -260,10 +441,12 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
         *laid = Laid { key, all: vec![] };
     }
     laid.all.truncate(chat.turns.len());
-    let question = chat.turns.iter().rposition(|s| s.who == Who::User);
+    let question = chat.turns.iter().rposition(Said::asks).filter(|n| !chat.turns[*n..].iter().any(|s| s.deeds().next().is_some()));
     for (n, s) in chat.turns.iter().enumerate() {
         let last = !busy && if s.who == Who::User { question == Some(n) } else { n + 1 == chat.turns.len() };
+        let deeds: Vec<_> = s.deeds().map(|d| (d.no, format!("{:?}", d.stand), d.card.is_some() && st.live(d.id).is_some_and(Live::alive))).collect();
         let mut hash = DefaultHasher::new();
+        deeds.hash(&mut hash);
         (s.text(), s.pictures().collect::<Vec<_>>(), format!("{:?}", s.state), last, smooth_core::i18n::tr("Stopped")).hash(&mut hash);
         let stamp = hash.finish();
         if laid.all.get(n).is_some_and(|m| m.stamp == stamp) {
@@ -271,6 +454,8 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
         }
         let mut b = Build { sh, st, parts: vec![], y: 0.0 };
         match s.who {
+            // What a tool has said is for the AI. What was done is there to be seen already.
+            Who::User if !s.asks() => {}
             Who::User => asked(&mut b, s, w, last),
             Who::Model => answered(&mut b, s, w, last, n > 0 && chat.turns[n - 1].pictures().next().is_some()),
         }
@@ -281,16 +466,16 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
             laid.all.push(m);
         }
     }
-    laid.all.iter().map(|m| m.h + GAP).sum::<f32>() + TOP
+    laid.all.iter().map(Message::room).sum::<f32>() + TOP
 }
 /// The question nothing has answered yet, and how far down it begins.
 fn newest(st: &State) -> Option<(u64, f32)> {
     let chat = st.chat.all.shown();
     chat.turns.last().filter(|s| s.state == Came::Coming && s.silent())?;
-    let n = chat.turns.iter().rposition(|s| s.who == Who::User)?;
+    let n = chat.turns.len().checked_sub(2).filter(|n| chat.turns[*n].asks())?;
     let mut hash = DefaultHasher::new();
     (chat.id, n, chat.turns[n].at).hash(&mut hash);
-    Some((hash.finish(), TOP + st.chat.laid.borrow().all.iter().take(n).map(|m| m.h + GAP).sum::<f32>()))
+    Some((hash.finish(), TOP + st.chat.laid.borrow().all.iter().take(n).map(Message::room).sum::<f32>()))
 }
 const TOP: f32 = 4.0;
 const GAP: f32 = 14.0;
@@ -330,6 +515,7 @@ fn notice(st: &State) -> Option<Notice> {
     match c.room(text, model) {
         Room::Little => Some((tr("This conversation is getting too long for the model"), false, new())),
         Room::Heavy => Some((tr("All of this long conversation is sent and paid for with every question"), false, new())),
+        _ if st.cfg.assistant.workspaces && !st.has_tools() => Some((tr("This model can chat, but not manage workspaces"), false, other())),
         _ => None,
     }
 }
@@ -545,7 +731,7 @@ pub fn body(ui: &mut Ui) {
         for (r, part) in &m.parts {
             paint(ui, r.offset(0.0, y), part, n, s, chat.id);
         }
-        y += m.h + GAP;
+        y += m.room();
     }
 }
 
@@ -562,12 +748,7 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
             for b in codes {
                 ui.p.fill(b.offset(r.x, r.y).inset(-2.0, 1.0), 4.0, c.track);
             }
-            let col: Color = match tone {
-                Tone::Plain => c.text,
-                Tone::Dim => c.dim,
-                Tone::Bad => c.bad,
-            };
-            ui.p.passage(p, r, col, c.accent);
+            ui.p.passage(p, r, tone.of(&c), c.accent);
             for (boxes, to) in links {
                 for b in boxes {
                     // Where it really leads is there to be read before the click.
@@ -600,6 +781,79 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
         }
         Part::Again => small(ui, r, g::REFRESH, tr("Try again"), Act::Chat(Do::Again)),
         Part::Edit => small(ui, r, g::EDIT, tr("Change the question"), Act::Chat(Do::Edit)),
+        Part::Deed(no) => {
+            if let Some(d) = s.deeds().find(|d| d.no == *no) {
+                deed(ui, r, d);
+            }
+        }
+        Part::Card(all) => {
+            ui.plate(r, ROUND, c.card);
+            ui.chosen(r, ROUND, 0.0);
+            ui.spot(r, all, ROUND, Act::None).glow = None;
+            // It is read from its beginning, and a long one ends further down with its buttons.
+            ui.out.centre = Some(rect(r.x, r.y, r.w, 40.0));
+        }
+        Part::Icon(glyph, tone) => ui.p.icon(*glyph, r, 14.0, tone.of(&c)),
+        Part::Answers(no, deal) => answers(ui, r, (id, *no), *deal),
+    }
+}
+/// What was done for the AI, or not, and how it stands now. That comes from Smooth, whatever the AI says about it.
+fn deed(ui: &mut Ui, r: Rect, d: &Deed) {
+    let (st, c) = (ui.st, ui.c);
+    let (glyph, label) = verb(d.deal);
+    // Only the last start has anything to do with what runs now.
+    let last = st.chat.all.shown().turns.iter().flat_map(Said::deeds).filter(|o| o.deal == Deal::Start && o.id == d.id).map(|o| o.no).max();
+    let live = st.live(d.id).filter(|_| d.deal == Deal::Start && last == Some(d.no));
+    let (says, tone) = match d.stand {
+        Stand::Done => match live {
+            Some(l) => (super::runs::summary(l), if l.failed().is_some() || l.resists() { Tone::Warn } else { Tone::Good }),
+            None if matches!(d.deal, Deal::List | Deal::Read | Deal::Status) => (String::new(), Tone::Dim),
+            None => (tr("Finished").into(), Tone::Dim),
+        },
+        Stand::Waiting => (tr("Waiting for your answer").into(), Tone::Warn),
+        Stand::Refused | Stand::Expired => (tr("Not accepted").into(), Tone::Dim),
+        Stand::Failed => (tr("That did not work").into(), Tone::Warn),
+        Stand::Undone => (tr("Undone").into(), Tone::Dim),
+    };
+    let what = if d.name.is_empty() { label.to_string() } else { pair(label, plainly(&d.name)) };
+    ui.plate(r, 10.0, c.card);
+    let s = ui.spot(r, &what, 10.0, Act::None);
+    (s.glow, s.detail) = (None, says.clone());
+    let mut q = r.inset(10.0, 0.0);
+    ui.p.icon(glyph, q.cut_left(16.0), 13.0, c.dim);
+    q.cut_left(8.0);
+    let does = if d.undoable(&st.workspaces, smooth_platform::util::now()) { Some((tr("Undo"), Act::Chat(Do::Undo(d.no)))) } else { live.map(|_| (tr("Open"), Act::Open(What::Run(d.id)))) };
+    if let Some((label, act)) = does {
+        let w = (ui.p.measure(label, 13.0, 600) + 24.0).min(q.w * 0.4);
+        ui.button(q.cut_right(w).center(w, 26.0), None, label, Kind::Normal, act).detail = plainly(&d.name);
+        q.cut_right(8.0);
+    }
+    if !says.is_empty() {
+        let w = (ui.p.measure(&says, SMALL, 400) + 2.0).min(q.w * 0.5);
+        ui.right(&says, q.cut_right(w), SMALL, 400, tone.of(&c));
+        q.cut_right(8.0);
+    }
+    ui.text(&what, q, 13.0, 400, c.text);
+}
+fn answers(ui: &mut Ui, r: Rect, card: (u64, u32), deal: Deal) {
+    let no = card.1;
+    let does = match deal {
+        Deal::Delete | Deal::Start | Deal::Stop | Deal::Close | Deal::Force => verb(deal).1,
+        _ => tr("Save"),
+    };
+    let mut all = vec![(does, Kind::Primary, Do::Accept(no)), (tr("Cancel"), Kind::Normal, Do::Refuse(no))];
+    if matches!(deal, Deal::Create | Deal::Change) {
+        all.push((tr("Edit"), Kind::Quiet, Do::ByHand(no)));
+    }
+    let need: Vec<f32> = all.iter().map(|b| (ui.p.measure(b.0, 13.0, 600) + 28.0).max(72.0)).collect();
+    let fit = ((r.w - 6.0 * (all.len() - 1) as f32) / need.iter().sum::<f32>()).min(1.0);
+    // A click that was meant for something else a moment ago must not hit one of them.
+    let ripe = ui.st.chat.ripe == Some(card);
+    let mut q = r;
+    for ((label, kind, does), w) in all.into_iter().zip(need) {
+        let at = q.cut_right(w * fit);
+        ui.button(at, None, label, if ripe { kind } else { Kind::Quiet }, if ripe { Act::Chat(does) } else { Act::None });
+        q.cut_right(6.0);
     }
 }
 
@@ -706,6 +960,65 @@ mod tests {
         assert!(y > TOP && y <= first, "{y} of {first}");
         st.chat.all.hear(2, &Event::Text("Well".into()), 5, true);
         assert_eq!(newest(&st), None);
+    }
+    /// A card for that, in a conversation of its own.
+    fn carded(deal: Deal, was: Option<Workspace>, now: Option<Workspace>) -> State {
+        use smooth_core::chat::Piece;
+        let mut st = state();
+        st.chat.all.say("Do it", 0, 1);
+        st.chat.all.answer(1, 1);
+        st.chat.all.stop(1, true);
+        let mut chat = st.chat.all.take(st.chat.all.shown().id).unwrap();
+        let card = Some(Box::new(Card { deal, was, now }));
+        let d = Deed { no: 1, call: None, deal, name: "Shop".into(), id: 1, stand: Stand::Waiting, card, undo: None, at: 1 };
+        chat.turns = vec![chat.turns[0].clone(), Said { state: Came::Whole, ..Said::new(Who::Model, vec![Piece::Deed(d)], 1) }];
+        st.chat.all.put(chat);
+        st
+    }
+    fn shop(line: &str) -> Workspace {
+        let what = Doing::Run { line: line.into(), shell: Shell::PowerShell, shown: false, lasts: true };
+        Workspace { id: 1, name: "Shop".into(), folder: "C:\\Shop".into(), steps: vec![Step::new(what)], ..Default::default() }
+    }
+    fn spots(st: &State) -> Vec<(String, Act)> {
+        let easel = Easel::new();
+        let h = lay(st, &easel.gfx.shared, 380.0 - EDGE);
+        easel.draw(st, crate::ui::tests::screen(900.0), (380.0, h), body).spots.into_iter().map(|s| (s.label, s.act)).collect()
+    }
+    #[test]
+    fn a_card_shows_a_long_command_to_its_end() {
+        let long = format!("echo {}the-end", "a-word-of-many ".repeat(40));
+        let st = carded(Deal::Create, None, Some(shop(&long)));
+        assert!(spots(&st).iter().any(|s| s.0.contains(&long)));
+        let high = |line: &str| lay(&carded(Deal::Create, None, Some(shop(line))), &Easel::new().gfx.shared, 372.0);
+        assert!(high(&long) > high("echo") + 100.0, "it goes on in further lines");
+    }
+    #[test]
+    fn the_buttons_of_a_card_do_nothing_before_it_could_be_read() {
+        let mut st = carded(Deal::Create, None, Some(shop("echo")));
+        let acts = |st: &State| spots(st).into_iter().filter(|s| matches!(s.1, Act::Chat(Do::Accept(1) | Do::Refuse(1) | Do::ByHand(1)))).map(|s| s.0).collect::<Vec<_>>();
+        assert!(acts(&st).is_empty());
+        st.chat.ripe = Some((st.chat.all.shown().id, 2));
+        assert!(acts(&st).is_empty(), "that was another card");
+        st.chat.ripe = st.chat.card();
+        assert_eq!(acts(&st), ["Save", "Cancel", "Edit"]);
+        let mut st = carded(Deal::Delete, Some(shop("echo")), None);
+        st.chat.ripe = st.chat.card();
+        assert_eq!(acts(&st), ["Delete", "Cancel"]);
+    }
+    #[test]
+    fn what_tools_say_takes_no_room() {
+        use smooth_core::ai::CallResult;
+        use smooth_core::chat::Piece;
+        let easel = Easel::new();
+        let mut st = state();
+        answer(&mut st, "Yes");
+        st.chat.all.hear(1, &Event::End(Why::Done), 3, true);
+        let before = lay(&st, &easel.gfx.shared, 380.0);
+        let mut chat = st.chat.all.take(st.chat.all.shown().id).unwrap();
+        let r = CallResult { id: "1".into(), name: "list_workspaces".into(), text: "A lot".into(), failed: false };
+        chat.turns.insert(1, Said::new(Who::User, vec![Piece::Result(r)], 1));
+        st.chat.all.put(chat);
+        assert_eq!(lay(&st, &easel.gfx.shared, 380.0), before);
     }
     #[test]
     fn what_stands_in_the_way_is_said_with_a_way_out() {
