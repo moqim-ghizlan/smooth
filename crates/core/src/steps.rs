@@ -223,6 +223,48 @@ pub fn new_window(program: &str, urls: &[String]) -> Option<Vec<String>> {
 pub fn is_browser(program: &str) -> bool {
     new_window(program, &[]).is_some()
 }
+/// Programs with one process for all their windows, whoever asked for them. What somebody else has open in there ends with it.
+const ONE_FOR_ALL: [&str; 34] = [
+    "code",
+    "code - insiders",
+    "cursor",
+    "windsurf",
+    "vscodium",
+    "codium",
+    "devenv",
+    "sublime_text",
+    "notepad++",
+    "explorer",
+    "windowsterminal",
+    "windowsterminalpreview",
+    // Those of JetBrains, and Android Studio, which is made of the same.
+    "idea",
+    "idea64",
+    "pycharm",
+    "pycharm64",
+    "webstorm",
+    "webstorm64",
+    "phpstorm",
+    "phpstorm64",
+    "clion",
+    "clion64",
+    "rider",
+    "rider64",
+    "goland",
+    "goland64",
+    "rubymine",
+    "rubymine64",
+    "datagrip",
+    "datagrip64",
+    "rustrover",
+    "rustrover64",
+    "studio",
+    "studio64",
+];
+/// Whether windows of others may be in the same process, as those of all projects are in the one of VS Code.
+pub fn shares_process(program: &str) -> bool {
+    is_browser(program) || ONE_FOR_ALL.contains(&stem(program).as_str())
+}
 /// What people call a program, and the name of its file.
 pub fn file_of(called: &str) -> String {
     match stem(called).as_str() {
@@ -419,6 +461,17 @@ mod tests {
         assert_eq!(new_window("Firefox.EXE", &urls).unwrap(), ["-new-window", "http://a", "-new-tab", "http://b"]);
         assert!(new_window("notepad", &urls).is_none() && is_browser("msedge"));
         assert_eq!((file_of("Edge").as_str(), file_of("VS Code").as_str(), file_of(r"C:\x\Code.exe").as_str()), ("msedge", "code", "code"));
+    }
+    #[test]
+    fn a_program_that_belongs_to_everybody_is_known() {
+        for p in
+            [r"C:\Users\a\AppData\Local\Programs\Microsoft VS Code\Code.exe", "Code - Insiders.exe", "Cursor.exe", "pycharm64.exe", "devenv.exe", "WindowsTerminal.exe", "explorer.exe", "chrome.exe"]
+        {
+            assert!(shares_process(p), "{p}");
+        }
+        for p in ["node.exe", "python.exe", "my-window.exe", "powershell.exe", "codex.exe", "electron.exe", ""] {
+            assert!(!shares_process(p), "{p}");
+        }
     }
     #[test]
     fn only_addresses_of_the_web_go_to_a_browser() {

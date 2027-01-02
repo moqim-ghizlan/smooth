@@ -484,14 +484,16 @@ next, so every way it can go wrong is a test without a single program. `shell/ru
 
 - The steps go in order. One that fails stops what follows and leaves alone what runs. Nothing is ever started again by itself.
 - A command starts suspended, is put into a job of its own and only then goes on, so nothing it starts can be missed. The job has no rule that ends it with us:
-  servers go on when Smooth ends, falls over or is updated. The job has a name, and the program itself holds a handle to it, so that the next copy of Smooth finds the same
-  job by the number of the program and the time it was started (`running.json`, sealed). One of the two alone proves nothing, as Windows uses numbers again. If the
-  first program is gone by then and only its children live, they are not found, and not touched.
+  servers go on when Smooth ends, falls over or is updated. The job has a name made of the number of the program and the time it was started (`running.json`, sealed); one of
+  the two alone proves nothing, as Windows uses numbers again. A name is only there while somebody has a handle, so the programs in the job get one: the first at its start, all others
+  a second later, when the first one ends, and whenever one of them does. The next copy of Smooth finds them by any that is left, also if the first is gone. What
+  was started later than that, and has lost everybody older while Smooth was not there, is not found, and not touched.
 - What it writes goes to a file in `runs`, which is read while somebody looks at it, once a second and only the end. A pipe would end with us, and the server with the pipe.
   These files cannot be sealed, since the server writes them itself.
 - Stopping is Ctrl+C, and if that does nothing Ctrl+Break. A program belongs to one console at a time, and a signal goes to everybody in it, so a short-lived
   `smooth.exe --interrupt` goes into that console and not the bar. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
-  A browser with a window in there is left out: a server has opened it for somebody, who has other pages in it by now.
+  Browsers, editors and a few others that have one process for all their windows are left out as soon as they have one (`steps::shares_process`): a server or `code .` has opened it for
+  somebody, who has other things in it by now. Any other program with a window ends, as one that is being developed should.
 - Apps and browsers never are in a job. They are known by their window: exactly one new window of that app, soon after it was asked for. With two nobody
   can say which is ours, and then none is. Such a window is closed like with its cross, and may ask whether to save.
 - Nothing is started with the rights of an administrator, and while Smooth has them no command is.

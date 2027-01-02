@@ -8,7 +8,7 @@ use crate::workspaces::Workspace;
 use serde::{Deserialize, Serialize};
 
 /// A program by its number and the time it was started. Windows uses the numbers again, so one of the two proves nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Program {
     pub pid: u32,
     pub since: u64,
@@ -224,6 +224,9 @@ impl Live {
                 }
                 if s.state == State::Stopping {
                     s.state = State::Stopped;
+                } else if starting && !lasts {
+                    // It ended while we were away, so nobody knows how.
+                    s.state = State::Failed(Why::Ended(s.ended));
                 } else if lasts && matches!(s.state, State::Starting | State::Running) {
                     s.state = State::Failed(Why::Ended(s.ended));
                     // Nobody will answer there any more, so there is no point in waiting for the whole minute.
@@ -743,6 +746,14 @@ mod tests {
         let mut l = up();
         l.asked(Wish::Stop);
         assert_eq!(states(&again(&l, |_| true).unwrap())[1..3], [Running, Running]);
+    }
+    #[test]
+    fn a_command_that_ended_while_we_were_away_has_not_gone_well() {
+        let (mut l, _) = Live::begin(of(vec![run(false), run(true)]));
+        l.heard(1, 1, News::Started(p(1)));
+        let mut l = l.found_again(|_| true, |_| true).unwrap();
+        assert!(l.heard(1, 1, News::Gone).is_empty());
+        assert_eq!(states(&l), [Failed(Why::Ended(None)), Stopped]);
     }
     #[test]
     fn a_damaged_note_of_what_runs_does_no_harm() {

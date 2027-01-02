@@ -2,7 +2,7 @@
 //! ended together. They are not ours to end otherwise: the job has no such rule, and whatever runs goes on without us.
 use crate::{util, wins};
 use smooth_core::runs::{written, News, Program};
-use smooth_core::steps::{is_browser, quoted, Shell};
+use smooth_core::steps::{quoted, shares_process, Shell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_void, OsString};
 use std::fs::{File, OpenOptions};
@@ -100,8 +100,8 @@ fn environment() -> Vec<u16> {
     out.push(0);
     out
 }
-/// The name of its job, which Windows knows for as long as the program runs: it holds on to it itself. So whoever comes after us
-/// finds all that belongs to it.
+/// The name of its job, which Windows knows for as long as somebody holds on to it. The programs in it do so themselves, see `hand_on`, so
+/// whoever comes after us finds all that belongs to it.
 fn job_name(p: Program) -> HSTRING {
     format!("Local\\Smooth run {} {}", p.pid, p.since).into()
 }
@@ -109,7 +109,8 @@ fn job_name(p: Program) -> HSTRING {
 /// A program that was started, with all that came from it.
 pub struct Run {
     pub program: Program,
-    first: Owned,
+    /// `None` if it had ended before we came, and only what it has started is left.
+    first: Option<Owned>,
     job: Owned,
 }
 impl Run {
@@ -174,14 +175,14 @@ impl Run {
                 let job = Owned(CreateJobObjectW(None, &job_name(program))?);
                 AssignProcessToJobObject(job.0, first.0)?;
                 // Without it only a restart of ours would not find it again.
-                let _ = DuplicateHandle(GetCurrentProcess(), job.0, first.0, &mut HANDLE::default(), 0, false, DUPLICATE_SAME_ACCESS);
+                give(&job, &first);
                 if ResumeThread(thread.0) == u32::MAX {
                     return Err(windows::core::Error::from_thread());
                 }
                 Ok((program, job))
             };
             match held() {
-                Ok((program, job)) => Ok(Run { program, first, job }),
+                Ok((program, job)) => Ok(Run { program, first: Some(first), job }),
                 // Nothing runs that could not be ended.
                 Err(e) => {
                     let _ = TerminateProcess(first.0, 1);
@@ -193,13 +194,15 @@ impl Run {
     /// One that an earlier copy of us has started.
     pub fn again(p: Program) -> Option<Run> {
         unsafe {
-            let first = open(p.pid, LOOK).filter(|f| since(f) == Some(p.since))?;
             let job = Owned(OpenJobObjectW(ALL, false, &job_name(p)).ok()?);
-            inside(&job, &first).then_some(Run { program: p, first, job })
+            // The name says whose job it was, also when the number of that program belongs to another one by now.
+            let first = open(p.pid, LOOK).filter(|f| since(f) == Some(p.since) && inside(&job, f));
+            let run = Run { program: p, first, job };
+            run.alive().then_some(run)
         }
     }
 
-    /// All that is running of it, without a browser it has opened for somebody: that has pages of other things in it by now.
+    /// All that is running of it, without a browser or an editor it has opened for somebody: those have other things in them by now.
     fn pids(&self) -> Vec<u32> {
         let mut room = vec![0usize; MOST + 1];
         // With more than that an error comes, and as many as there is room for.
@@ -207,14 +210,14 @@ impl Run {
         let n = unsafe { (*(room.as_ptr() as *const JOBOBJECT_BASIC_PROCESS_ID_LIST)).NumberOfProcessIdsInList } as usize;
         // Two numbers of half the size are in front of them.
         let mut all: Vec<u32> = room[1..].iter().take(n).map(|p| *p as u32).filter(|p| *p != 0).collect();
-        let browsers: Vec<u32> = all.iter().copied().filter(|p| browser(*p)).collect();
-        if browsers.is_empty() {
+        let shared: Vec<u32> = all.iter().copied().filter(|p| is_shared(*p)).collect();
+        if shared.is_empty() {
             return all;
         }
         // At the end, as they are the last to wait for.
-        all.sort_by_key(|p| browsers.contains(p));
+        all.sort_by_key(|p| shared.contains(p));
         // One without a window is at work for the program, as in tests.
-        let seen: HashSet<u32> = wins::all().into_iter().map(wins::pid).filter(|p| browsers.contains(p)).collect();
+        let seen: HashSet<u32> = wins::all().into_iter().map(wins::pid).filter(|p| shared.contains(p)).collect();
         if seen.is_empty() {
             return all;
         }
@@ -227,6 +230,7 @@ impl Run {
     /// Waits until nothing of it is left, for so long or for good. `true` if so.
     fn rest(&self, time: Option<Duration>) -> bool {
         let until = time.map(|t| Instant::now() + t);
+        let mut given = HashSet::new();
         loop {
             let pids = self.pids();
             if pids.is_empty() {
@@ -236,8 +240,11 @@ impl Run {
             if left.is_some_and(|l| l.is_zero()) {
                 return false;
             }
+            if until.is_none() {
+                self.hand_on(&pids, &mut given);
+            }
             // Once a browser has its window, it is no longer waited for. Until then it is worth another look.
-            let most = if browser(pids[0]) { 5000 } else { INFINITE };
+            let most = if is_shared(pids[0]) { 5000 } else { INFINITE };
             let ms = left.map_or(most, |l| (l.as_millis() as u32).min(most));
             // Each of them has to end, so any will do. One that cannot be waited for has just ended, most likely.
             if let Some(p) = pids.iter().find_map(|p| open(*p, LOOK).filter(|h| inside(&self.job, h))) {
@@ -249,10 +256,16 @@ impl Run {
     }
     /// Tells what becomes of it, and comes back when nothing of it is left. Nothing is asked again and again for that.
     pub fn watch(&self, lasts: bool, hear: impl Fn(News)) {
-        let wait = |ms| unsafe { WaitForSingleObject(self.first.0, ms) } != WAIT_TIMEOUT;
+        let Some(first) = &self.first else {
+            self.rest(None);
+            return hear(News::Gone);
+        };
+        let wait = |ms| unsafe { WaitForSingleObject(first.0, ms) } != WAIT_TIMEOUT;
         let early = wait(SETTLED.as_millis() as u32);
+        // It may end while nobody of ours is there to see it.
+        self.hand_on(&self.pids(), &mut HashSet::new());
         if early {
-            hear(News::Ended(self.code()));
+            hear(News::Ended(code(first)));
         }
         // Some only start the server and go.
         if lasts && (!early || self.alive()) {
@@ -260,15 +273,19 @@ impl Run {
         }
         if !early {
             wait(INFINITE);
-            hear(News::Ended(self.code()));
+            hear(News::Ended(code(first)));
         }
         self.rest(None);
         hear(News::Gone);
     }
-    fn code(&self) -> i32 {
-        let mut code = 0;
-        let _ = unsafe { GetExitCodeProcess(self.first.0, &mut code) };
-        code as i32
+    /// Whoever of them lives longest keeps the job, and its name with it.
+    fn hand_on(&self, pids: &[u32], given: &mut HashSet<Program>) {
+        for p in pids.iter().filter_map(|p| open(*p, LOOK | PROCESS_DUP_HANDLE).map(|h| (*p, h))) {
+            let Some(since) = since(&p.1).filter(|_| inside(&self.job, &p.1)) else { continue };
+            if given.insert(Program { pid: p.0, since }) {
+                give(&self.job, &p.1);
+            }
+        }
     }
     /// Ask it to end, as with Ctrl+C in its window. Takes seconds. `false` if something of it is still there.
     pub fn interrupt(&self) -> bool {
@@ -308,7 +325,7 @@ impl Run {
             if pids.len() == room.ActiveProcesses as usize {
                 let _ = unsafe { TerminateJobObject(self.job.0, 1) };
             } else {
-                // The browser stays.
+                // The browser or the editor stays.
                 for p in pids.into_iter().filter_map(|p| open(p, LOOK | PROCESS_TERMINATE)).filter(|p| inside(&self.job, p)) {
                     let _ = unsafe { TerminateProcess(p.0, 1) };
                 }
@@ -319,8 +336,17 @@ impl Run {
         }
     }
 }
-fn browser(pid: u32) -> bool {
-    util::process_path(pid).is_some_and(|e| is_browser(&e))
+fn is_shared(pid: u32) -> bool {
+    util::process_path(pid).is_some_and(|e| shares_process(&e))
+}
+fn code(p: &Owned) -> i32 {
+    let mut code = 0;
+    let _ = unsafe { GetExitCodeProcess(p.0, &mut code) };
+    code as i32
+}
+/// Let a program hold on to the job it is in. It does not know of it, and Windows takes it back when it ends.
+fn give(job: &Owned, to: &Owned) {
+    let _ = unsafe { DuplicateHandle(GetCurrentProcess(), job.0, to.0, &mut HANDLE::default(), 0, false, DUPLICATE_SAME_ACCESS) };
 }
 fn inside(job: &Owned, p: &Owned) -> bool {
     let mut is = BOOL(0);
@@ -521,6 +547,23 @@ mod tests {
         assert!(r.pids().len() >= 2, "with all that belongs to it");
         r.force();
         assert!(!there(p) && Run::again(p).is_none());
+    }
+    /// The first one only starts another and goes, like `docker` or a script with `start` in it.
+    #[test]
+    fn it_is_found_by_what_it_has_started_when_the_first_one_is_gone() {
+        let r = start("start /b ping -n 300 127.0.0.1 & ping -n 2 127.0.0.1 >nul", Shell::Cmd, "children.txt");
+        let p = r.program;
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(!there(p) && r.alive());
+        r.hand_on(&r.pids(), &mut HashSet::new());
+        drop(r);
+        let again = Run::again(p).expect("found by its children");
+        assert!(again.first.is_none());
+        again.force();
+        assert!(!again.alive());
+        drop(again);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(Run::again(p).is_none());
     }
     /// The helper is this program, which is not `smooth.exe` here. So the keys are pressed by this test in another copy of it.
     #[test]
