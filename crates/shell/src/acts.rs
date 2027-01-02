@@ -88,6 +88,9 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::SeriesDelete(..)
             | Act::Later(..)
             | Act::UseMode(_)
+            | Act::KeepWindows(_)
+            | Act::RenameWorkspace(_)
+            | Act::ForgetWorkspace(_)
     )
 }
 
@@ -483,6 +486,10 @@ impl App {
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::Later(n, when) => self.put_off(&n, when),
+            Act::PutBack(name) => self.put_windows_back(name),
+            Act::KeepWindows(name) => self.keep_windows(&name),
+            Act::RenameWorkspace(name) => self.rename_workspace(name),
+            Act::ForgetWorkspace(name) => self.forget_workspace(&name),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
                 self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));
@@ -1100,6 +1107,7 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
+            Field::Workspace => self.name_workspace(&text),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.

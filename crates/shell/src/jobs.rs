@@ -44,6 +44,8 @@ pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
+    /// The windows of that workspace are back, or as many as could be.
+    PutBack(String, crate::workspaces::Outcome),
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),

@@ -48,6 +48,8 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
+    /// Where the windows were, under a name.
+    Workspaces,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -124,6 +126,9 @@ pub enum Menu {
     Stash(u64),
     /// The modes somebody has made.
     Modes,
+    /// One of those that were kept, and the question before another one takes its name.
+    Workspace(String),
+    ReplaceWorkspace(String),
     /// What this corner of the screen can do.
     Corner(smooth_core::corners::Corner),
     /// How long an app may be in front before the pill says so.
@@ -198,6 +203,8 @@ pub enum Field {
     Clips,
     /// The search in the settings.
     Find,
+    /// The name for the windows that are open.
+    Workspace,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -357,6 +364,12 @@ pub enum Act {
     Jot(String, bool),
     /// The mode of that name, or none.
     UseMode(Option<String>),
+    /// Put the windows back where they were under that name.
+    PutBack(String),
+    /// Keep where they are now under that name.
+    KeepWindows(String),
+    RenameWorkspace(String),
+    ForgetWorkspace(String),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -765,6 +778,9 @@ pub struct State {
     pub screen: ScreenTime,
     /// Notifications that were put off.
     pub later: later::List,
+    pub workspaces: smooth_core::workspaces::Workspaces,
+    /// The one whose name is being changed.
+    pub renames: Option<String>,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -970,6 +986,8 @@ impl State {
             stash: Default::default(),
             screen: Default::default(),
             later: Default::default(),
+            workspaces: Default::default(),
+            renames: None,
             habits: Default::default(),
             accounts: vec![],
             found: Default::default(),

@@ -219,6 +219,7 @@ const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
 const LATER: &str = "later.json";
 const SCREEN: &str = "screen.json";
+const WORKSPACES: &str = "workspaces.json";
 const HABITS: &str = "habits.json";
 
 /// Where the agents of a program come from.
@@ -241,6 +242,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub later: bool,
+    pub workspaces: bool,
     pub screen: bool,
     pub habits: bool,
 }
@@ -454,6 +456,8 @@ pub struct App {
     /// What is being dragged into another program.
     pub taking: Option<crate::clips::Taking>,
     pub corners: crate::corners::Corners,
+    /// Windows are on their way to where they were.
+    pub putting_back: bool,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// One of our own events that was just written down, to scroll to.
@@ -529,6 +533,7 @@ impl App {
         st.stash.most = Some(st.cfg.feeds.remember);
         st.later = store::load_with(&file(LATER), vault::unseal);
         st.later.mend(util::local_now());
+        st.workspaces = store::load(&file(WORKSPACES));
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
         st.contrast = util::contrast();
@@ -647,6 +652,7 @@ impl App {
             sketch: None,
             taking: None,
             corners: Default::default(),
+            putting_back: false,
             reveal: false,
             written: None,
             apps_at: None,
@@ -2075,6 +2081,10 @@ impl App {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
+            Msg::PutBack(name, done) => {
+                self.putting_back = false;
+                self.say(&name, &done.text());
+            }
             // They may have been switched off while they were read.
             Msg::Bookmarks(files, v) if st.cfg.search.bookmarks => {
                 (self.bookmark_files, st.bookmarks) = (files, v);
@@ -3160,6 +3170,11 @@ impl App {
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
+            What::Workspaces => {
+                self.st.renames = None;
+                self.st.drafts.insert(Field::Workspace, TextBox::default());
+                self.set_field(Some(Field::Workspace));
+            }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
@@ -4059,6 +4074,9 @@ impl App {
         if u.later {
             ok &= serde_json::to_vec(&st.later).is_ok_and(|b| to.write(file(LATER), b, vault::seal_or_drop).is_ok());
         }
+        if u.workspaces {
+            ok &= to.save(file(WORKSPACES), &st.workspaces).is_ok();
+        }
         if u.screen {
             ok &= to.save(file(SCREEN), &st.screen).is_ok();
         }
@@ -4080,6 +4098,7 @@ impl App {
             Some(OWN) => u.own = true,
             Some(STASH) => u.stash = true,
             Some(LATER) => u.later = true,
+            Some(WORKSPACES) => u.workspaces = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
             _ => return,

@@ -193,6 +193,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if !st.cfg.modes.list.is_empty() {
                 v.push(i(g::LAYERS, tr("Mode"), Act::Open(What::Menu(Menu::Modes))));
             }
+            v.push(i(g::TASK_VIEW, tr("Workspaces"), Act::Open(What::Workspaces)));
             v.extend([
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
@@ -218,6 +219,21 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 i(if st.cfg.general.calendar == of { g::CHECK } else { NONE }, super::settings::calendar_name(of), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.general.calendar = of)))
             };
             Calendar::MAIN.map(line).into()
+        }
+        Menu::Workspace(name) => vec![
+            i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())),
+            i(g::EDIT, tr("Rename"), Act::RenameWorkspace(name.clone())),
+            None,
+            bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),
+        ],
+        Menu::ReplaceWorkspace(name) => {
+            vec![
+                says(QUESTION, name.clone()),
+                says(NOTE, tr("There is one with this name already").into()),
+                None,
+                bad(g::TASK_VIEW, tr("Replace"), Act::KeepWindows(name.clone())),
+                i(g::CLOSE, tr("Cancel"), Act::None),
+            ]
         }
         Menu::Corner(at) => {
             let (at, now) = (*at, st.cfg.corners.of(*at));

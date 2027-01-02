@@ -220,7 +220,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 18] = [
+    let commands: [(&'static str, char, Act); 19] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -239,6 +239,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Show desktop", g::HIDE, Act::ShowDesktop),
         ("Calendar", g::CALENDAR, Act::Open(What::Calendar)),
         ("Weather", g::SUN, Act::Open(What::Weather)),
+        ("Workspaces", g::TASK_VIEW, Act::Open(What::Workspaces)),
     ];
     for (name, glyph, act) in commands {
         if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
@@ -255,6 +256,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         if let Some(s) = score(&m.name).max(score(tr("Mode"))) {
             let on = st.cfg.mode() == Some(m);
             v.push(hit(&pair(tr("Mode"), &m.name), if on { tr("On") } else { smooth_core::APP }, IconRef::Glyph(g::LAYERS), tr("Command"), Act::UseMode((!on).then(|| m.name.clone())), s - 30));
+        }
+    }
+    for w in st.workspaces.iter() {
+        if let Some(s) = score(&w.name) {
+            v.push(hit(&w.name, tr("Put the windows back"), IconRef::Glyph(g::TASK_VIEW), tr("Command"), Act::PutBack(w.name.clone()), s - 30));
         }
     }
     // "Windows recovery" is the page "Recovery", while "Windows Update" has it in its name.
@@ -439,6 +445,13 @@ mod tests {
         for (q, kind) in [("chrome", "App"), ("shut down", "Command"), ("display", "Settings")] {
             assert_eq!(results(&st, q)[0].kind, kind, "{q}");
         }
+    }
+    #[test]
+    fn workspaces_are_found_by_their_names() {
+        let mut st = state();
+        st.workspaces = serde_json::from_str(r#"[{"name":"Writing","windows":[{"app":"notepad","screen":"a","at":[0,0,0.5,1]}]}]"#).unwrap();
+        assert!(matches!(&first(&st, "writing").act, Act::PutBack(n) if n == "Writing"));
+        assert!(matches!(first(&st, "workspaces").act, Act::Open(What::Workspaces)));
     }
     #[test]
     fn modes_are_found_by_their_names() {

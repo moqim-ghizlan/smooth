@@ -205,6 +205,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 What::Home
             }
         }
+        "workspaces" | "workspaces-empty" | "menu-workspace" => {
+            let app = |id: &str| format!(r#"{{"app":"{id}","screen":"a","at":[0,0,0.5,1]}}"#);
+            let one = |name: &str, apps: &[&str]| format!(r#"{{"name":"{name}","windows":[{}]}}"#, apps.iter().map(|a| app(a)).collect::<Vec<_>>().join(","));
+            let ids: Vec<&str> = st.apps.iter().map(|a| a.id.as_str()).take(7).collect();
+            let all = [one("Work", &ids[..3.min(ids.len())]), one("A quiet evening with a film, friends and the news", &ids)];
+            if name != "workspaces-empty" {
+                st.workspaces = serde_json::from_str(&format!("[{}]", all.join(","))).ok()?;
+            }
+            if name == "menu-workspace" {
+                What::Menu(Menu::Workspace("Work".into()))
+            } else {
+                What::Workspaces
+            }
+        }
         "calendar" => What::Calendar,
         "month" => {
             st.month = true;
