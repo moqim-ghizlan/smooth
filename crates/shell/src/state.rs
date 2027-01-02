@@ -738,6 +738,8 @@ pub struct State {
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
+    /// When those of them that come back do so, and their numbers; see `find_again`.
+    again: Vec<(i64, usize)>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
@@ -939,6 +941,7 @@ impl State {
             towns: vec![],
             events: vec![],
             own: vec![],
+            again: vec![],
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
@@ -1505,17 +1508,28 @@ impl State {
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
-        let own = self.own.iter().filter(|e| !e.is_all_day()).map(|e| (e.start, e.title.as_str()));
+        let own = self.own_times().filter(|e| !e.2.is_all_day()).map(|(start, _, e)| (start, e.title.as_str()));
         events.chain(own).filter(|e| (self.now - 300..=self.now + 3600).contains(&e.0)).min_by_key(|e| e.0)
     }
     /// The address of the video call that starts then, once it is time to go there.
     pub fn call(&self, start: i64) -> Option<&String> {
         self.events.iter().filter(|e| e.start == start && start - self.now <= 600).find_map(|e| e.link.as_ref())
     }
+    /// Each time one of the own events takes place, and its number. One that comes back does so many times.
+    pub fn own_times(&self) -> impl Iterator<Item = (i64, usize, &OwnEvent)> {
+        let once = self.own.iter().enumerate().filter(|(_, e)| !e.comes_back()).map(|(i, e)| (e.start, i, e));
+        once.chain(self.again.iter().filter_map(|(start, i)| Some((*start, *i, self.own.get(*i)?))))
+    }
+    /// For as long as what the calendars say is known. Everything that changes the events or the day asks for this, so that
+    /// drawing does not have to.
+    pub fn find_again(&mut self) {
+        let today = self.today();
+        self.again = smooth_core::store::again(&self.own, today.add(-60).at(0), today.add(370).at(0));
+    }
     /// What there is on one day: events of the calendars, and own ones with their numbers.
-    fn planned(&self, day: Date) -> (impl Iterator<Item = &Event>, impl Iterator<Item = (usize, &OwnEvent)>) {
+    fn planned(&self, day: Date) -> (impl Iterator<Item = &Event>, impl Iterator<Item = (i64, usize, &OwnEvent)>) {
         let (a, b) = (day.at(0), day.add(1).at(0));
-        (self.events.iter().filter(move |e| e.start < b && e.end.max(e.start + 1) > a), self.own.iter().enumerate().filter(move |(_, e)| e.start >= a && e.start < b))
+        (self.events.iter().filter(move |e| e.start < b && e.end.max(e.start + 1) > a), self.own_times().filter(move |e| e.0 >= a && e.0 < b))
     }
     /// How many that are, for the dots under a day. More than `most` are not counted.
     pub fn count(&self, day: Date, most: usize) -> usize {
@@ -1527,7 +1541,7 @@ impl State {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let (events, own) = self.planned(day);
         let mut v: Vec<_> = events.map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None, e.link.clone())).collect();
-        v.extend(own.map(|(i, e)| (e.start, if e.is_all_day() { b } else { e.start }, e.title.clone(), String::new(), Some(i), None)));
+        v.extend(own.map(|(start, i, e)| (start, if e.is_all_day() { b } else { start }, e.title.clone(), String::new(), Some(i), None)));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
@@ -1785,7 +1799,7 @@ pub mod tests {
         assert!(st.between_songs(None, false) && !st.between_songs(Some(&track("a", true)), false));
         assert!(!st.between_songs(Some(&paused), false), "the song stays in the pill anyway");
         st.now = Date::new(2026, 12, 24).at(14 * 60 + 30);
-        st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600, all_day: None }];
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600, all_day: None, ..Default::default() }];
         assert!(st.between_songs(Some(&paused), false));
         assert!(!st.between_songs(Some(&paused), true) && !st.between_songs(Some(&other), false));
     }
@@ -1915,14 +1929,14 @@ pub mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
-        st.own = (0..5).map(|h| OwnEvent { title: "x".into(), start: d.at(h * 60), all_day: None }).collect();
+        st.own = (0..5).map(|h| OwnEvent { title: "x".into(), start: d.at(h * 60), all_day: None, ..Default::default() }).collect();
         assert_eq!([st.count(d, 3), st.count(d, 9), st.count(d.add(1), 3), st.count(d.add(2), 3)], [3, 6, 1, 0]);
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start, all_day: None };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, all_day: None, ..Default::default() };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(0), Pill::Next(d.at(15 * 60), "Dentist".into()));
@@ -1932,11 +1946,24 @@ pub mod tests {
         st.now = d.at(23 * 60 + 30);
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
-        st.own = vec![OwnEvent { title: "Birthday".into(), start: d.add(1).at(0), all_day: Some(true) }];
+        st.own = vec![OwnEvent { title: "Birthday".into(), start: d.add(1).at(0), all_day: Some(true), ..Default::default() }];
         assert_eq!(st.next_event(), None);
         // One explicitly timed at midnight does start then.
-        st.own = vec![OwnEvent { title: "Midnight deploy".into(), start: d.add(1).at(0), all_day: Some(false) }];
+        st.own = vec![OwnEvent { title: "Midnight deploy".into(), start: d.add(1).at(0), all_day: Some(false), ..Default::default() }];
         assert_eq!(st.next_event(), Some((d.add(1).at(0), "Midnight deploy")));
+    }
+    #[test]
+    fn an_event_that_comes_back_is_there_each_time() {
+        let mut st = with(vec![]);
+        let d = Date::new(2027, 1, 4); // Monday
+        st.now = d.at(17 * 60 + 30);
+        let gym = OwnEvent { title: "Gym".into(), start: d.add(-700).at(18 * 60), all_day: Some(false), repeat: Some("FREQ=WEEKLY".into()), except: vec![d.add(7)] };
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: d.add(1).at(600), ..Default::default() }, gym];
+        st.find_again();
+        assert_eq!([0, 1, 2, 7, 14, 364].map(|n| st.count(d.add(n), 9)), [1, 1, 0, 0, 1, 1]);
+        let v = st.agenda(d.add(14));
+        assert_eq!((v[0].0, v[0].4), (d.add(14).at(18 * 60), Some(1)), "at the time of that day, with the number in the file");
+        assert_eq!(st.next_event(), Some((d.at(18 * 60), "Gym")));
     }
     #[test]
     fn query_includes_active_ime_preedit() {

@@ -154,7 +154,7 @@ fn planned(st: &State, q: &str) -> Vec<Hit> {
     }
     let today = st.today();
     let events = st.events.iter().filter(|e| e.end.max(e.start + 1) > st.now).map(|e| (e.start, e.all_day, e.title.as_str()));
-    let own = st.own.iter().map(|e| (e.start, e.is_all_day(), e.title.as_str())).filter(|e| if e.1 { Date::of(e.0) >= today } else { e.0 >= st.now });
+    let own = st.own_times().map(|(start, _, e)| (start, e.is_all_day(), e.title.as_str())).filter(|e| if e.1 { Date::of(e.0) >= today } else { e.0 >= st.now });
     let todos = st.todos.iter().filter(|t| !t.done && st.cfg.home.todo).map(|t| (t.day.max(today).at(0), None, t.text.as_str()));
     let all = events.chain(own).map(|(start, all_day, title)| (start, Some(all_day), title)).chain(todos);
     // Exactly, and more than letters here and there, as with the titles of windows.
@@ -371,7 +371,8 @@ mod tests {
         let event = |title: &str, start: i64, end: i64| smooth_core::ics::Event { title: title.into(), place: String::new(), start, end, all_day: false, link: None };
         st.events = vec![event("Standup", today.add(-1).at(600), today.add(-1).at(615)), event("Conference", today.add(-1).at(600), today.add(1).at(600))];
         st.events.extend((1..50).map(|d| event("Standup", today.add(d).at(600), today.add(d).at(615))));
-        st.own = [(-1, "Dentist before"), (1, "Dentist")].map(|(d, t)| smooth_core::store::OwnEvent { title: t.into(), start: today.add(d).at(900), all_day: Some(false) }).into();
+        st.own =
+            [(-1, "Dentist before"), (1, "Dentist")].map(|(d, t)| smooth_core::store::OwnEvent { title: t.into(), start: today.add(d).at(900), all_day: Some(false), ..Default::default() }).into();
         st.todos = [("Water the flowers", false), ("Water the trees", true)].map(|(t, done)| smooth_core::store::Todo { text: t.into(), done, day: today.add(-3) }).into();
         let found = |st: &State, q: &str| results(st, q).into_iter().filter(|h| matches!(h.act, Act::ShowDay(_) | Act::ShowTab(_))).map(|h| (h.title, h.sub)).collect::<Vec<_>>();
         let one = |title: &str, sub: &str| vec![(title.to_string(), sub.to_string())];

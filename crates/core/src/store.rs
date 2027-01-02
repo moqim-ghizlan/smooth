@@ -260,18 +260,39 @@ pub struct Todo {
     pub day: Date,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
     /// `None` for legacy entries saved before this field existed (midnight meant all-day).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub all_day: Option<bool>,
+    /// How it comes back, written as in a calendar: `FREQ=WEEKLY`. `None`: it takes place once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<String>,
+    /// The days on which it does not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<Date>,
 }
 impl OwnEvent {
+    /// Not so with a rule nobody can read: then it is an event like any other, and nothing that disappears.
+    pub fn comes_back(&self) -> bool {
+        self.repeat.as_deref().is_some_and(crate::ics::repeats)
+    }
     pub fn is_all_day(&self) -> bool {
         self.all_day.unwrap_or_else(|| crate::date::minutes(self.start) == 0)
     }
+}
+
+/// When the events that come back take place between two moments, and the number of each, in order.
+pub fn again(own: &[OwnEvent], lo: i64, hi: i64) -> Vec<(i64, usize)> {
+    let mut all = vec![];
+    for (i, e) in own.iter().enumerate().filter(|(_, e)| e.comes_back()) {
+        let times = crate::ics::dates(e.repeat.as_deref().unwrap_or_default(), e.start, lo, hi);
+        all.extend(times.into_iter().filter(|t| !e.except.contains(&Date::of(*t))).map(|t| (t, i)));
+    }
+    all.sort();
+    all
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -585,9 +606,22 @@ mod tests {
         assert!(legacy_midnight.is_all_day());
         assert!(!legacy_timed.is_all_day());
 
-        let explicit_midnight = OwnEvent { title: "Deploy".into(), start: d.at(0), all_day: Some(false) };
-        let explicit_all_day = OwnEvent { title: "Trip".into(), start: d.at(0), all_day: Some(true) };
+        let explicit_midnight = OwnEvent { title: "Deploy".into(), start: d.at(0), all_day: Some(false), ..Default::default() };
+        let explicit_all_day = OwnEvent { title: "Trip".into(), start: d.at(0), all_day: Some(true), ..Default::default() };
         assert!(!explicit_midnight.is_all_day());
         assert!(explicit_all_day.is_all_day());
+    }
+    #[test]
+    fn an_event_that_comes_back_is_kept_as_one() {
+        let d = Date::new(2027, 1, 4);
+        let plain = format!(r#"{{"title":"Call","start":{},"all_day":false}}"#, d.at(540));
+        let once: OwnEvent = serde_json::from_str(&plain).unwrap();
+        assert_eq!(serde_json::to_string(&once).unwrap(), plain, "nothing new in the file of those who do not use it");
+        let gym = OwnEvent { title: "Gym".into(), start: d.at(1080), all_day: Some(false), repeat: Some("FREQ=WEEKLY".into()), except: vec![d.add(7), d.add(21)] };
+        assert_eq!(serde_json::from_str::<OwnEvent>(&serde_json::to_string(&gym).unwrap()).unwrap(), gym);
+        let odd = OwnEvent { repeat: Some("whenever".into()), ..gym.clone() };
+        assert!(gym.comes_back() && !once.comes_back() && !odd.comes_back());
+        let all = again(&[once, odd, gym], d.at(0), d.add(36).at(0));
+        assert_eq!(all, [0, 14, 28, 35].map(|n| (d.add(n).at(1080), 2)));
     }
 }

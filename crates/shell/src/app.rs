@@ -53,7 +53,7 @@ fn next_due_reminder(st: &State, last: i64, now: i64, reminded: &HashSet<(i64, S
         return None;
     }
     let events = st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str(), e.place.as_str(), e.link.as_deref()));
-    let own = include_own.then(|| st.own.iter().filter(|e| !e.is_all_day()).map(|e| (e.start, e.title.as_str(), "", None))).into_iter().flatten();
+    let own = include_own.then(|| st.own_times().filter(|e| !e.2.is_all_day()).map(|(start, _, e)| (start, e.title.as_str(), "", None))).into_iter().flatten();
     let (start, title, place, link) = events
         .chain(own)
         .filter(|(start, title, _, _)| (smooth_core::date::soon(*start, before, last, now) || smooth_core::date::soon(*start, 0, last, now)) && !reminded.iter().any(|(s, t)| s == start && t == title))
@@ -646,6 +646,7 @@ impl App {
             quit: false,
         };
         a.tidy();
+        a.st.find_again();
         if a.st.stash.forget_codes() {
             a.unsaved.stash = true;
             a.after(Tick::Save, 1000);
@@ -993,6 +994,9 @@ impl App {
                 self.st.now = util::local_now();
                 let was_day = self.reminded_at.div_euclid(86_400);
                 let last = std::mem::replace(&mut self.reminded_at, self.st.now);
+                if self.st.now.div_euclid(86_400) != was_day {
+                    self.st.find_again();
+                }
                 self.remind_between(last, self.st.now, true);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 if self.st.now.div_euclid(86_400) != was_day {
@@ -4455,7 +4459,7 @@ mod tests {
         st.cfg.home.remind_minutes = 10;
         let start = smooth_core::date::Date::new(2026, 10, 25).at(2 * 60 + 30);
         st.events.push(smooth_core::ics::Event { start, end: start + 1800, all_day: false, title: "On-call".into(), place: String::new(), link: None });
-        st.own.push(smooth_core::store::OwnEvent { start: start + 60, title: "Local".into(), all_day: Some(false) });
+        st.own.push(smooth_core::store::OwnEvent { start: start + 60, title: "Local".into(), all_day: Some(false), ..Default::default() });
 
         // Calendar sync (`include_own = false`) catches the ICS event but ignores own events.
         let mut reminded = HashSet::new();
@@ -4490,13 +4494,13 @@ mod tests {
         st.cfg.home.remind_minutes = 10;
         let midnight = smooth_core::date::Date::new(2026, 12, 25).at(0);
 
-        st.own = vec![smooth_core::store::OwnEvent { start: midnight, title: "Legacy".into(), all_day: None }];
+        st.own = vec![smooth_core::store::OwnEvent { start: midnight, title: "Legacy".into(), all_day: None, ..Default::default() }];
         assert_eq!(next_due_reminder(&st, midnight - 660, midnight - 600, &HashSet::new(), true), None);
 
-        st.own = vec![smooth_core::store::OwnEvent { start: midnight, title: "Holiday".into(), all_day: Some(true) }];
+        st.own = vec![smooth_core::store::OwnEvent { start: midnight, title: "Holiday".into(), all_day: Some(true), ..Default::default() }];
         assert_eq!(next_due_reminder(&st, midnight - 660, midnight - 600, &HashSet::new(), true), None);
 
-        st.own = vec![smooth_core::store::OwnEvent { start: midnight, title: "Deploy".into(), all_day: Some(false) }];
+        st.own = vec![smooth_core::store::OwnEvent { start: midnight, title: "Deploy".into(), all_day: Some(false), ..Default::default() }];
         assert_eq!(next_due_reminder(&st, midnight - 660, midnight - 600, &HashSet::new(), true).map(|(_, t, _, _)| t), Some("Deploy".into()));
     }
 

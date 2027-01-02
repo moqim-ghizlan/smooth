@@ -450,6 +450,18 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
     out
 }
 
+/// Whether a rule says how something comes back.
+pub fn repeats(rule: &str) -> bool {
+    rule.split(';').any(|p| matches!(p.to_ascii_uppercase().as_str(), "FREQ=DAILY" | "FREQ=WEEKLY" | "FREQ=MONTHLY" | "FREQ=YEARLY"))
+}
+/// When something with this rule that first took place at `start` does so from `lo` until `hi`. All are local seconds, so that it
+/// stays at the same time of the day when the clocks change.
+pub fn dates(rule: &str, start: i64, lo: i64, hi: i64) -> Vec<i64> {
+    let (mut steps, mut out) = (100_000, vec![]);
+    repeat(&rule.to_ascii_uppercase(), start, lo, hi, &|t| t, &mut steps, &mut |t| out.push(t));
+    out
+}
+
 /// The times are by the clocks the rule goes by, and `to_local` turns UTC seconds into those.
 fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i64, steps: &mut u32, push: &mut dyn FnMut(i64)) {
     let get = |k: &str| rule.split(';').find_map(|p| p.split_once('=').filter(|x| x.0 == k).map(|x| x.1));
@@ -654,6 +666,22 @@ mod tests {
         assert_eq!(of("DESCRIPTION:Hi\\n\\nhttps://teams.microsoft.com/l/1\\nBye").as_deref(), Some("https://teams.microsoft.com/l/1"));
         assert_eq!(of("LOCATION:https://meet.jit.si/a").as_deref(), Some("https://meet.jit.si/a"));
         assert_eq!(of("LOCATION:Room 2"), None);
+    }
+    #[test]
+    fn dates_of_a_rule() {
+        let d = Date::new(2027, 1, 4); // Monday
+        let all = |rule: &str, from: Date, days: i64| dates(rule, from.at(18 * 60), d.at(0), d.add(days).at(0));
+        let weeks = all("FREQ=WEEKLY", d, 370);
+        assert!(weeks.len() == 53 && weeks.iter().all(|t| Date::of(*t).weekday() == 0 && crate::date::minutes(*t) == 18 * 60));
+        assert_eq!(all("freq=monthly", Date::new(2027, 1, 31), 365).len(), 7, "only the long months");
+        assert_eq!(all("FREQ=YEARLY", Date::new(2024, 2, 29), 4 * 366).iter().map(|t| Date::of(*t).key()).collect::<Vec<_>>(), ["2028-02-29"]);
+        assert_eq!(all("FREQ=DAILY", d.add(5), 8).len(), 3, "not before it begins");
+        let old = all("FREQ=DAILY", Date::new(1915, 1, 1), 370);
+        assert_eq!((old.len(), old[0]), (370, d.at(18 * 60)));
+        for rule in ["", "FREQ", "FREQ=", "whenever", "INTERVAL=2"] {
+            assert!(!repeats(rule) && all(rule, d, 370) == [d.at(18 * 60)], "{rule}");
+        }
+        assert!(repeats("INTERVAL=2;freq=weekly"));
     }
     #[test]
     fn a_calendar_that_never_ends() {

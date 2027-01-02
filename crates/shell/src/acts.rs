@@ -1008,6 +1008,10 @@ impl App {
         self.dirty |= topic::LISTS;
     }
     fn events_changed(&mut self) {
+        // What was left out before the calendar begins is of no use any more.
+        let shown = self.st.today().add(-60);
+        self.st.own.iter_mut().for_each(|e| e.except.retain(|d| *d >= shown));
+        self.st.find_again();
         self.unsaved.own = true;
         self.after(Tick::Save, 500);
         self.dirty |= topic::AGENDA;
@@ -1021,7 +1025,7 @@ impl App {
                 self.todos_changed();
             }
             m => {
-                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(m.unwrap_or(0)), all_day: Some(m.is_none()) });
+                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(m.unwrap_or(0)), all_day: Some(m.is_none()), ..Default::default() });
                 self.events_changed();
             }
         }
@@ -1175,7 +1179,7 @@ impl App {
         let today = self.st.today();
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
-        self.st.own.retain(|e| e.start > old);
+        self.st.own.retain(|e| e.start > old || e.comes_back());
     }
 }
 
