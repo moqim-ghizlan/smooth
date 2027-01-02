@@ -491,15 +491,16 @@ next, so every way it can go wrong is a test without a single program. `shell/ru
 - What it writes goes to a file in `runs`, which is read while somebody looks at it, once a second and only the end. A pipe would end with us, and the server with the pipe.
   These files cannot be sealed, since the server writes them itself.
 - Stopping is Ctrl+C, and if that does nothing Ctrl+Break. A program belongs to one console at a time, and a signal goes to everybody in it, so a short-lived
-  `smooth.exe --interrupt` goes into that console and not the bar. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
-  Browsers, editors and a few others that have one process for all their windows are left out as soon as they have one (`steps::shares_process`): a server or `code .` has opened it for
+  `smooth.exe --interrupt` goes into that console and not the bar, and waits there until it has heard the signal itself. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
+  Browsers, editors and a few others that have one process for all their windows are left out as soon as they have one that can be seen (`steps::shares_process`): a server or `code .` has opened it for
   somebody, who has other things in it by now. Any other program with a window ends, as one that is being developed should.
-- Apps and browsers never are in a job. They are known by their window: exactly one new window of that app, soon after it was asked for. With two nobody
-  can say which is ours, and then none is. Such a window is closed like with its cross, and may ask whether to save.
+- Apps and browsers never are in a job. They are known by their window, and a new one of the same app a moment later proves nothing: somebody may have
+  opened it. So `core/ours.rs` wants more: for an editor the name of the folder in the title, and no window that had it before; for a browser that it was told to open
+  a new window; for any other app that it had none. In doubt, as with two, none is ours. Such a window is closed like with its cross, and may ask whether to save.
 - Nothing is started with the rights of an administrator, and while Smooth has them no command is.
 - A port is tried on 127.0.0.1 and ::1 during its step only. Before the first server starts, the ports that are waited for behind it are tried once: somebody who answers already is most
   likely the server of last time, and everything would look fine while showing an old version.
-- A workspace starts only if the sum of its steps is the one somebody has said yes to. So a file from elsewhere is read first, and one that was changed by another program again.
+- A workspace starts only if the sum of its steps is the one somebody has said yes to. So a file from elsewhere is read first, gets a name nobody has, and one that was changed by another program again.
 
 The page to make one (`edits.rs`) keeps what is in its fields apart from the workspace until *Save*; closed without that, it is still there when the same one is opened again. What is
 written there counts as read, unless the workspace came from elsewhere and nobody has said yes to it: the page only shows a step in short. A step this version does not

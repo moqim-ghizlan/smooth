@@ -36,6 +36,7 @@ pub mod looks;
 pub mod lyrics;
 pub mod marks;
 pub mod night;
+pub mod ours;
 pub mod qr;
 pub mod qr_find;
 pub mod qr_read;
