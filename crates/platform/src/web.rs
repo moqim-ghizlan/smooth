@@ -402,7 +402,8 @@ mod tests {
                     break;
                 }
             }
-            tx.send(String::from_utf8_lossy(&all).into_owned()).unwrap();
+            // Not every test wants to know.
+            let _ = tx.send(String::from_utf8_lossy(&all).into_owned());
             answer(s);
         });
         (url, rx)

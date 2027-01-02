@@ -559,8 +559,12 @@ mod tests {
         assert!(Run::again(Program { since: p.since + 1, ..p }).is_none());
         let r = Run::again(p).expect("found again");
         assert!(r.pids().len() >= 2, "with all that belongs to it");
+        let first = open(p.pid, LOOK).unwrap();
         r.force();
-        assert!(!there(p) && Run::again(p).is_none());
+        // It leaves the job a moment before it has ended.
+        assert_eq!(unsafe { WaitForSingleObject(first.0, 5000) }, WAIT_OBJECT_0);
+        assert!(!there(p), "it has ended");
+        assert!(Run::again(p).is_none(), "nothing of it is left");
     }
     /// The first one only starts another and goes, like `docker` or a script with `start` in it.
     #[test]
