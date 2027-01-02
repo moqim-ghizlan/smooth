@@ -206,11 +206,13 @@ impl Run {
         let _ = unsafe { QueryInformationJobObject(Some(self.job.0), JobObjectBasicProcessIdList, room.as_mut_ptr() as _, size_of_val(&room[..]) as u32, None) };
         let n = unsafe { (*(room.as_ptr() as *const JOBOBJECT_BASIC_PROCESS_ID_LIST)).NumberOfProcessIdsInList } as usize;
         // Two numbers of half the size are in front of them.
-        let all: Vec<u32> = room[1..].iter().take(n).map(|p| *p as u32).filter(|p| *p != 0).collect();
-        let browsers: Vec<u32> = all.iter().copied().filter(|p| util::process_path(*p).is_some_and(|e| is_browser(&e))).collect();
+        let mut all: Vec<u32> = room[1..].iter().take(n).map(|p| *p as u32).filter(|p| *p != 0).collect();
+        let browsers: Vec<u32> = all.iter().copied().filter(|p| browser(*p)).collect();
         if browsers.is_empty() {
             return all;
         }
+        // At the end, as they are the last to wait for.
+        all.sort_by_key(|p| browsers.contains(p));
         // One without a window is at work for the program, as in tests.
         let seen: HashSet<u32> = wins::all().into_iter().map(wins::pid).filter(|p| browsers.contains(p)).collect();
         if seen.is_empty() {
@@ -234,7 +236,9 @@ impl Run {
             if left.is_some_and(|l| l.is_zero()) {
                 return false;
             }
-            let ms = left.map_or(INFINITE, |l| l.as_millis() as u32);
+            // Once a browser has its window, it is no longer waited for. Until then it is worth another look.
+            let most = if browser(pids[0]) { 5000 } else { INFINITE };
+            let ms = left.map_or(most, |l| (l.as_millis() as u32).min(most));
             // Each of them has to end, so any will do. One that cannot be waited for has just ended, most likely.
             if let Some(p) = pids.iter().find_map(|p| open(*p, LOOK).filter(|h| inside(&self.job, h))) {
                 unsafe { WaitForSingleObject(p.0, ms) };
@@ -314,6 +318,9 @@ impl Run {
             }
         }
     }
+}
+fn browser(pid: u32) -> bool {
+    util::process_path(pid).is_some_and(|e| is_browser(&e))
 }
 fn inside(job: &Owned, p: &Owned) -> bool {
     let mut is = BOOL(0);
