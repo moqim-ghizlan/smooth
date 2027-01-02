@@ -22,6 +22,26 @@ pub fn seal_or_drop(plain: Vec<u8>) -> Vec<u8> {
         b"[]".to_vec()
     }
 }
+/// Sealed, or not at all: for what must never lie on the disk for anybody to read. An error where that cannot be, as in a folder
+/// somebody chose.
+pub fn seal_or_fail(plain: &[u8]) -> Result<Vec<u8>> {
+    if std::env::var_os("SMOOTH_HOME").is_some() {
+        return Err(ErrorKind::Unsupported.into());
+    }
+    always(plain)
+}
+fn always(plain: &[u8]) -> Result<Vec<u8>> {
+    let sealed = crypt(plain, true).ok_or(Error::from(ErrorKind::Other))?;
+    Ok([MARK, &sealed].concat())
+}
+/// Nothing that was not sealed, whoever put it there.
+pub fn unseal_only(b: Vec<u8>) -> Result<Vec<u8>> {
+    if b.starts_with(MARK) {
+        unseal(b)
+    } else {
+        Err(ErrorKind::InvalidData.into())
+    }
+}
 /// An error if it was sealed by another user, or on another computer.
 pub fn unseal(b: Vec<u8>) -> Result<Vec<u8>> {
     match b.strip_prefix(MARK) {
@@ -78,5 +98,17 @@ mod tests {
         open_up(&file);
         assert_eq!(std::fs::read(&file).unwrap(), b"a secret");
         let _ = std::fs::remove_file(file);
+    }
+    #[test]
+    fn a_key_is_sealed_or_not_written_at_all() {
+        let sealed = always(b"a secret").unwrap();
+        assert!(sealed.starts_with(MARK) && !sealed.windows(6).any(|w| w == b"secret"));
+        assert_eq!(unseal_only(sealed.clone()).unwrap(), b"a secret");
+        assert!(unseal_only(sealed[..sealed.len() - 4].to_vec()).is_err());
+        for plain in [&b"a secret"[..], b"", b"Smooth sealed 1"] {
+            assert!(unseal_only(plain.to_vec()).is_err());
+        }
+        // In a folder of one's own there is no file, rather than one that can be read.
+        assert_eq!(seal_or_fail(b"a secret").is_err(), std::env::var_os("SMOOTH_HOME").is_some());
     }
 }
