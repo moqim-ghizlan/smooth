@@ -604,6 +604,56 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         Some(Landing { monitor: id_of(to), seen: if maximized { from(new.rcWork) } else { seen }, place, maximized })
     }
 }
+/// How a window stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub monitor: isize,
+    /// What is seen of it on the desktop, or will be once it is neither minimised nor maximised.
+    pub seen: Rect,
+    pub maximized: bool,
+    pub minimized: bool,
+    /// Full screen, so better left alone.
+    pub full: bool,
+}
+pub fn stand(h: isize) -> Option<Stand> {
+    unsafe {
+        let w = hwnd(h);
+        let (normal, minimized, maximized) = standing(w)?;
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let i = about(m)?;
+        let mut s = Stand { monitor: id_of(m), seen: from(normal), maximized, minimized, full: false };
+        if minimized || maximized {
+            // Windows counts this place from where the room for windows begins. Its invisible edges cannot be told then.
+            if GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0 {
+                s.seen = s.seen.offset((i.rcWork.left - i.rcMonitor.left) as f32, (i.rcWork.top - i.rcMonitor.top) as f32);
+            }
+            return Some(s);
+        }
+        let mut r = RECT::default();
+        GetWindowRect(w, &mut r).ok()?;
+        let [l, t, right, b] = edges(w, r);
+        let all = from(r);
+        s.seen = rect(all.x + l, all.y + t, all.w - l - right, all.h - t - b);
+        s.full = covers(r, i.rcMonitor);
+        Some(s)
+    }
+}
+/// For `move_to`: where a window is to be seen, on that screen.
+pub fn landing_at(h: isize, seen: Rect, monitor: isize, maximized: bool) -> Option<Landing> {
+    unsafe {
+        let w = hwnd(h);
+        let (_, hidden, zoomed) = standing(w)?;
+        let mut beyond = [0.0; 4];
+        if !hidden && !zoomed {
+            let mut r = RECT::default();
+            GetWindowRect(w, &mut r).ok()?;
+            let k = dpi(HMONITOR(monitor as _)) / dpi(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+            beyond = edges(w, r).map(|e| (e * k).round());
+        }
+        let [l, t, r, b] = beyond;
+        Some(Landing { monitor, seen, place: rect(seen.x - l, seen.y - t, seen.w + l + r, seen.h + t + b), maximized })
+    }
+}
 /// Move it there. `false` when Windows does not allow it, because the program
 /// runs as administrator. A program that hangs moves when it is back.
 pub fn move_to(h: isize, l: &Landing) -> bool {
@@ -1380,6 +1430,31 @@ mod tests {
             assert!(!usable_popup(popup, true));
             DestroyWindow(owner).unwrap();
             assert!(!usable_popup(popup, false));
+        }
+    }
+
+    #[test]
+    fn a_window_goes_where_it_is_to_be_seen_and_says_so() {
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE, w!("STATIC"), w!("place"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 500, 400, None, None, None, None).unwrap();
+            let h = id(w);
+            let first = stand(h).unwrap();
+            assert!(!first.maximized && !first.minimized && !first.full, "{first:?}");
+            let to = rect(120.0, 90.0, 433.0, 307.0);
+            // Any number of times.
+            for _ in 0..3 {
+                assert!(move_to(h, &landing_at(h, to, first.monitor, false).unwrap()));
+                assert_eq!(stand(h).unwrap(), Stand { seen: to, ..first });
+            }
+            // Its place is still known while it is minimised, apart from the edges nobody sees.
+            let _ = ShowWindow(w, SW_SHOWMINNOACTIVE);
+            let hidden = stand(h).unwrap();
+            assert!(hidden.minimized && !hidden.maximized, "{hidden:?}");
+            assert!((hidden.seen.x - to.x).abs() < 30.0 && (hidden.seen.y - to.y).abs() < 30.0, "{hidden:?}");
+            assert!(move_to(h, &landing_at(h, to, first.monitor, false).unwrap()));
+            assert!(!stand(h).unwrap().minimized);
+            DestroyWindow(w).unwrap();
+            assert_eq!(stand(h), None);
         }
     }
 
