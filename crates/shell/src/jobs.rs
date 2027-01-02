@@ -2,7 +2,7 @@
 use crate::ask::{self, Audience, Outcome, Who};
 use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
-use smooth_core::config::{Ai, Config, Tool};
+use smooth_core::config::{Ai, Config, Feeds, Tool};
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
@@ -201,23 +201,28 @@ pub struct Copied {
 }
 
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,
-/// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
+/// and a big picture takes a while to save. Comes with the programs to leave alone, see `Feeds::not_from`.
+pub fn clips(link: &Link) -> Sender<Vec<String>> {
+    let (tx, rx) = channel::<Vec<String>>();
     let link = link.clone();
     thread("clipboard", move || {
         let (reader, mut sequence) = (os::clipboard::reader(), 0);
-        while rx.recv().is_ok() {
+        while let Ok(mut not_from) = rx.recv() {
             // Some programs clear it first and open it again to fill it, and would find us in the way.
             std::thread::sleep(Duration::from_millis(20));
             // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
+            while let Ok(newer) = rx.try_recv() {
+                not_from = newer;
+            }
             // What we copied ourselves is already where it belongs.
             if os::clipboard::owner() == link.host {
                 continue;
             }
             // Asked first: the program may be gone once its picture has been read.
             let mut from = os::clipboard::owner_program().unwrap_or_default();
+            if Feeds::leaves_alone(&not_from, &from) {
+                continue;
+            }
             // The Snipping Tool gives up saving its file when somebody opens the clipboard before it is done.
             if is_shot(&from, os::keys::since_snip()) {
                 os::clipboard::settle();

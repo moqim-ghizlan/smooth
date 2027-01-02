@@ -235,7 +235,8 @@ else talks to the network only once you switch it on:
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
 you drag out or open is an ordinary file from then on. The list can be switched off, and
-leaves out what password managers mark as private, and text that looks like an access key. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
+leaves out what password managers mark as private, and text that looks like an access key. What
+Illustrator copies is not looked at, because it would be disturbed; `not_from` under `[feeds]` in `config.toml` can name other programs. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
 switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
 also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in anywhere,
 and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which

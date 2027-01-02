@@ -73,6 +73,8 @@ pub enum Ev {
     Display,
     /// A drive was plugged in or pulled out.
     Plugged,
+    /// The computer is about to sleep.
+    Suspend,
     /// Woke up from sleep.
     Resumed,
     /// The system clock or time zone changed.
@@ -357,6 +359,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             // Windows tells every window about a letter that comes or goes, and about much else.
             WM_DEVICECHANGE if matches!(w.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => push(Ev::Plugged),
             WM_POWERBROADCAST => match w.0 as u32 {
+                PBT_APMSUSPEND => push(Ev::Suspend),
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
                 PBT_POWERSETTINGCHANGE if l.0 != 0 => {
                     let s = &*(l.0 as *const POWERBROADCAST_SETTING);
