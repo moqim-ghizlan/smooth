@@ -73,6 +73,7 @@ Tapping a text field calls the keyboard of Windows, and the bar and its panels m
 **A chat with an AI** comes with a key of your own for OpenAI, Google Gemini or Claude, or with a service on your computer such as Ollama. Without one there is no trace
 of it. Give the key under *Settings → Assistant*, and open the chat by its name in Start or from its island. Answers appear while they are written, pictures can be pasted or dropped, and a new
 conversation begins by itself when you come back after a while. The ones before are in the list. Files other than pictures cannot be sent yet.
+If you switch it on, the AI can also [look after your workspaces](#workspaces-and-the-ai).
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -244,7 +245,7 @@ else talks to the network only once you switch it on:
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 | Assistant | your key, when you press *Test*, to the service you gave it for: OpenAI, Google, Anthropic or an address of your own. It answers with its list of models |
-| Chat | what you send, with the conversation and the pictures before it and today's date, to the same service. Nothing is sent before you press Send, and never your clipboard, your screen or your name |
+| Chat | what you send, with the conversation and the pictures before it and today's date, to the same service. Nothing is sent before you press Send, and never your clipboard, your screen or your name. Only if the AI may manage your workspaces, it can also read their names, folders (often with your user name in them) and commands, with the passwords it finds in them left out, and whether they are running |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
@@ -344,6 +345,17 @@ writes unless it is started with `-u`.
 
 Workspaces are encrypted for your Windows account. What their servers write is not, as they write it themselves: it is in `%LOCALAPPDATA%\Smooth\runs`, can get large with a
 server that talks a lot, and is deleted with the next start of Smooth after the server has ended.
+
+### Workspaces and the AI
+
+With *Settings → Assistant → The AI may manage my workspaces* you can say in the chat what you want: "make a workspace for my shop in C:\Projects\shop, with the editor and npm run dev",
+"add a second server to it", "start the shop", "is everything running?". It is off at first.
+
+The AI can only ask. To create, change, copy, delete or force something to end, Smooth shows you a card with every command in full, and nothing happens before you click. A start needs a click too, unless you have
+accepted exactly these steps before. Read a card as you would read a file from a stranger: what the AI proposes may be wrong. What was created, changed or deleted can be undone in the conversation for 30 days, as long as nobody has changed it since.
+
+Smooth looks for passwords and keys in the commands and sends a mark in their place. It finds what looks like one; a password that looks like any other word is sent along. The AI never sees what your servers write.
+`start shop` or `lance shop` in the chat starts that workspace at once, without the AI.
 
 ## Limits from anywhere
 

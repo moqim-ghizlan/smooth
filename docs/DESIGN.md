@@ -749,9 +749,26 @@ The panel is the one of its island (`What::Widget(Island::Chat)`), and opens wit
   nobody wanted. What is not known is not claimed: then the question is sent, and a refusal is shown with the question still there.
 - **On the disk.** Sealed or not written at all (`store::write_sealed`), one file for each conversation, so that one that cannot be read costs only itself. The index is mended from the files. One that Windows cannot open is not deleted.
 - **Painting.** Each message is laid out once and kept (`Laid`). While an answer comes, only the last one is laid out again, ten times a second at most; the end is followed only if it was in sight. A question rises to its place once, on a layer of its own (`Out::rise`), and the three points move while nothing has come yet (`Out::wait`); neither happens without animations or while power is saved.
-- **What an answer says** is text and nothing else. Links are `http` or `https` and show their real address, pictures in it are words, and the pill only tells that an answer is there, not even that while others see the screen.
+- **What an answer says** is text and nothing else. What an AI wants done it can only ask for with a tool, see below. Links are `http` or `https` and show their real address, pictures in it are words, and the pill only tells that an answer is there, not even that while others see the screen.
 
-What an AI may do one day goes the same way: `Piece::Call` and `Piece::Result` are kept in a conversation already, `Ask::tools` offers them, and a card would be one more `Part` in `views/chat.rs`.
+## What an AI can do
+
+Only what has to do with workspaces, and only with `assistant.workspaces`, which is off at first: without it no tool is even sent. The AI asks, Smooth checks, and the user accepts.
+There is no tool that runs a command, reads a file or changes a setting, and there should not be one: a text that somebody else wrote can talk an AI into anything.
+
+- **`core/ai/tools.rs`** has the tools and two pure functions. `understand` makes a `Wish` of a call or says what is wrong with it; what it does not know is an error, and invisible characters and
+  those that turn a text around are refused. `consent` is the only place that decides whether nothing has to be asked, a card has to be shown, or it is not done at all.
+- To look at something and to end servers in the gentle way needs no click, and neither does a start if exactly this content was accepted before, by the same sum as by hand. Creating, changing, copying, deleting and forcing
+  always need one. There is no "accept everything".
+- **`core/ai/veil.rs`** puts a number in the place of each secret before an AI reads the steps. The number leads back to the secret only in the same step of the same workspace, and never in an address.
+  If there seems to be a secret and nobody can say where, all of the line is hidden.
+- **`core/deeds.rs`** goes from call to call (`go_on`), does what was accepted (`accept`) and puts it back (`undo`), through the trait `Hands`, so that the tests need no Windows. Every use of a tool is a `Deed`, a line that stays in the
+  conversation. A `Card` is a frozen copy made from what was checked, and this very copy is carried out, after another look at whether things are still as they were.
+- Calls count only when the answer has come to its end, at most eight for a message. The same call refused twice ends it. Each gets an answer, also when somebody presses Stop or Smooth ends: services refuse a conversation where one is missing.
+- A card shows everything and cuts nothing, and is read from its beginning. Its buttons do nothing for the first 600 ms (`Tick::ChatCard`), and Enter belongs to the field. It counts only while somebody looks at it: when the panel closes, it expires.
+- What a line says about a run comes from `runs::summary`, never from the AI.
+- `start shop` in the chat starts the workspace without asking an AI, if that is all the message says and only one has this name (`tools::direct`).
+- Some models know no tools. If a service says so the question is sent once more without them, and that model gets none until Smooth starts again.
 
 ## Files
 
@@ -782,7 +799,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`, `chat`, `chat-empty`, `chat-waiting`, `chat-coming`, `chat-error`, `chat-stopped`, `chat-long`, `chat-full`, `chat-picture`, `chat-cut`, `chat-list`, `menu-chat`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`, `chat`, `chat-empty`, `chat-waiting`, `chat-coming`, `chat-error`, `chat-stopped`, `chat-long`, `chat-full`, `chat-picture`, `chat-cut`, `chat-create`, `chat-change`, `chat-end`, `chat-done`, `chat-plain`, `chat-list`, `menu-chat`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

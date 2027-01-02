@@ -13,6 +13,8 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+- A letter written with AltGr, such as the Polish ą, no longer selects or cuts what is in a field.
+
 ### Assistant
 
 - Give Smooth a key of your own for OpenAI, Google Gemini or Claude, or the address of a service that speaks like OpenAI, such as Ollama on your computer.
@@ -25,6 +27,10 @@ those who use Smooth: what they will notice, in plain words.
 
 - Conversations are encrypted for your Windows account and stay on your computer, for as long as you choose. Nothing is sent before you press Send, and then
   only the conversation itself with its pictures, never your clipboard or your screen. You are told when the model cannot see pictures, as far as the service says so, and when a conversation gets too long for it.
+
+- The AI can look after your workspaces if you switch that on under *Settings → Assistant*: "make a workspace for my shop, with the editor and npm run dev", "add a server to it", "start it". Whatever it wants to create, change, copy,
+  delete or force to end is shown to you first, with every command in full, and happens only after your click; most of it can be undone. Each thing it does leaves a line in the conversation. Passwords found in commands are not sent.
+  `start shop` in the chat works without asking the AI.
 
 ### QR codes
 
