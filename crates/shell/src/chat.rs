@@ -22,6 +22,7 @@ use smooth_core::deeds::{self, Deal, Hands, Next};
 use smooth_core::edit::{Row, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::runs::{Live, State as Stands, Wish};
+use smooth_core::select::Selection;
 use smooth_core::steps::{Shell, Step, What as Does};
 use smooth_core::store;
 use smooth_core::workspaces::{Workspace, Workspaces};
@@ -74,6 +75,8 @@ pub struct Shown {
     pub note: Option<Note>,
     /// What was copied last: the number of the message, and of the piece of code in it.
     pub copied: Option<(usize, Option<usize>)>,
+    /// What of the messages is selected.
+    pub picked: Option<Selection>,
     /// The card that has been there for a moment, by its conversation and number.
     pub ripe: Option<(u64, u32)>,
     /// The card with something to look at twice, after the first click. It takes a second one.
@@ -111,6 +114,9 @@ pub enum Do {
     /// Take it back into the field.
     Edit,
     Copy(usize, Option<usize>, String),
+    /// Copy what is selected in the messages, or quote it in the field.
+    CopyWords,
+    AskWords,
     /// Take away one of the pictures that were not sent yet.
     Drop(u32),
     End,
@@ -346,13 +352,13 @@ impl App {
         self.st.chat.all.leave(util::now(), &self.talk.session);
         self.talk.index = true;
         self.save_chats();
-        self.st.chat.laid = Default::default();
+        (self.st.chat.laid, self.st.chat.picked) = Default::default();
     }
     /// Another conversation is on the screen: its pictures are needed, and those of the others are not.
     fn turn_to_chat(&mut self) {
         self.save_chats();
         let c = &mut self.st.chat;
-        (c.list, c.copied) = (false, None);
+        (c.list, c.copied, c.picked) = (false, None, None);
         self.close_chats();
         self.look_at_pictures();
         self.dirty |= topic::CHAT;
@@ -1089,10 +1095,14 @@ impl App {
             Do::Stop => self.end_chat(),
             Do::Again => {
                 if self.st.can_ask() && chat::hurdle(self.st.chat.all.shown(), "", 0, self.st.model()).is_none() {
+                    self.st.chat.picked = None;
                     self.ask_chat();
                 }
             }
-            Do::Edit => self.take_back(),
+            Do::Edit => {
+                self.st.chat.picked = None;
+                self.take_back()
+            }
             Do::Accept(_) | Do::Refuse(_) | Do::ByHand(_) | Do::InWindow(_) => self.answer_card(d),
             Do::Unfold(no) => {
                 let key = (self.st.chat.all.shown().id, no);
@@ -1122,6 +1132,8 @@ impl App {
                     self.st.chat.copied = Some((n, piece));
                 }
             }
+            Do::CopyWords => _ = self.copy(&self.chosen_words()),
+            Do::AskWords => self.ask_words(),
             Do::Drop(n) => {
                 self.st.chat.pictures.retain(|p| *p != n);
                 self.talk.bytes.remove(&(DRAFT, n));
@@ -1228,7 +1240,7 @@ impl App {
     }
     /// The text in the field is another one.
     pub fn chat_edited(&mut self) {
-        (self.st.chat.note, self.talk.goal) = (None, None);
+        (self.st.chat.note, self.talk.goal, self.words.here) = (None, None, false);
         // A crash must not cost what is being written either.
         self.chat_changed(DRAFT, SAVE / 2);
     }
@@ -1246,6 +1258,7 @@ impl App {
         let Some(p) = written(&self.gfx.shared, self.st.rtl, &t.text, r.w) else { return };
         t.place(chars(&t.text, p.at(x - r.x, y - r.y)), select);
         self.talk.goal = None;
+        self.leave_words();
         self.dirty |= topic::EDIT;
     }
     /// A key while the panel is open; `true` if that was all it was for.
@@ -1264,6 +1277,7 @@ impl App {
                     self.dirty |= topic::CHAT;
                 }
             }
+            _ if ctrl && self.words_key(k) => {}
             _ if self.st.field != Some(Field::Chat) || self.focus.is_some() => return false,
             VK_RETURN if shift => self.write_chat("\n"),
             VK_RETURN => self.do_chat(Do::Send, at),

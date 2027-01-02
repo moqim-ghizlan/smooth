@@ -62,6 +62,18 @@ pub enum Place {
     Day(usize),
 }
 
+/// Where a point is in the scrolled part of a page.
+#[derive(Clone, Copy, Debug)]
+pub struct Within {
+    /// In all of it. From beyond its edges that is the nearest height that can be seen.
+    pub at: (f32, f32),
+    /// How far below the upper edge of what can be seen.
+    pub y: f32,
+    /// How much can be seen.
+    pub h: f32,
+    pub inside: bool,
+}
+
 /// Leave four units around the icon for the folder's shadow.
 const DRAG_SIZE: f32 = views::start::ICON_SIZE + 8.0;
 
@@ -1035,6 +1047,12 @@ impl Page {
             }
         }
         self.out.spots.iter().rposition(|s| s.r.contains(x, y)).map(Place::Chrome)
+    }
+    /// A point of the page in the scrolled part.
+    pub fn within(&self, (x, y): (f32, f32)) -> Option<Within> {
+        let b = self.body.as_ref()?;
+        let down = y - b.area.y;
+        Some(Within { at: (x - b.area.x, down.clamp(0.0, b.area.h) + b.scroll), y: down, h: b.area.h, inside: b.area.contains(x, y) })
     }
     /// Grid position including the gutters, in the same coordinates as the painted cells.
     pub fn pin_cell(&self, x: f32, y: f32) -> Option<Zone> {

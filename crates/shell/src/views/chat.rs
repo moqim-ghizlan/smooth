@@ -14,12 +14,15 @@ use smooth_core::edits::Kind as Does;
 use smooth_core::i18n::{comma, pair, plural, tr};
 use smooth_core::marks::{read, rtl, Block, Mark, Rich};
 use smooth_core::runs::Live;
+use smooth_core::select::{Kind as Sort, Piece};
 use smooth_core::steps::{plainly, Shell, Step, What as Doing};
 use smooth_core::workspaces::Workspace;
 use smooth_core::{rect, Rect};
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+
+pub mod picked;
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 34.0;
@@ -60,6 +63,8 @@ pub struct Laid {
 struct Message {
     stamp: u64,
     parts: Vec<(Rect, Part)>,
+    /// What of it can be selected, each with the part that shows it.
+    pieces: Vec<(usize, Piece)>,
     h: f32,
 }
 impl Message {
@@ -138,6 +143,7 @@ struct Build<'a> {
     sh: &'a Shared,
     st: &'a State,
     parts: Vec<(Rect, Part)>,
+    pieces: Vec<(usize, Piece)>,
     y: f32,
 }
 impl Build<'_> {
@@ -222,6 +228,10 @@ impl Build<'_> {
     }
 }
 
+/// Where the text of a block of code is in it.
+fn code_in(r: Rect, p: &Passage) -> Rect {
+    rect(r.x + 12.0, r.y + 32.0, r.w - 24.0, p.height)
+}
 /// The time of a message, with the day if that is another one.
 fn moment(st: &State, at: i64) -> String {
     if at <= 0 {
@@ -259,6 +269,7 @@ fn asked(b: &mut Build, s: &Said, w: f32, last: bool) {
             b.parts.push((rect(left, b.y, need + 24.0, h), Part::Plate));
             if let Some(part) = b.text(&rich, TEXT, 400, need, Tone::Plain) {
                 b.parts.push((rect(left + 12.0, b.y + 9.0, need, p.height), part));
+                picked::note(b, b.parts.len() - 1, 0, Sort::Written, rich.text);
             }
         }
     }
@@ -282,7 +293,9 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool, goes: b
             let list = matches!((&blocks[i - 1], block), (Block::Item { .. }, Block::Item { .. }));
             b.y += if list { 4.0 } else { 9.0 };
         }
+        let from = b.parts.len();
         b.block(block, w, &mut nth);
+        picked::note_block(b, from, i, block);
     }
     for d in s.deeds() {
         b.y += if b.y > 0.0 { 8.0 } else { 0.0 };
@@ -295,7 +308,9 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool, goes: b
                     b.y += 4.0;
                     // All of what the service was told, and nothing else.
                     let text = [d.name.as_str(), d.report.as_deref().unwrap_or("")].join("\n\n");
-                    b.block(&Block::Code { name: tr("What the AI knows of it").into(), text: plainly(text.trim_end()) }, w, &mut (OUTPUTS + d.no as usize));
+                    let (from, output) = (b.parts.len(), Block::Code { name: tr("What the AI knows of it").into(), text: plainly(text.trim_end()) });
+                    b.block(&output, w, &mut (OUTPUTS + d.no as usize));
+                    picked::note_block(b, from, OUTPUTS + d.no as usize, &output);
                 }
             }
         }
@@ -582,14 +597,14 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
         if laid.all.get(n).is_some_and(|m| m.stamp == stamp) {
             continue;
         }
-        let mut b = Build { sh, st, parts: vec![], y: 0.0 };
+        let mut b = Build { sh, st, parts: vec![], pieces: vec![], y: 0.0 };
         match s.who {
             // What a tool has said is for the AI. What was done is there to be seen already.
             Who::User if !s.asks() => {}
             Who::User => asked(&mut b, s, w, last),
             Who::Model => answered(&mut b, s, w, last, n > 0 && chat.turns[n - 1].pictures().next().is_some(), goes(n)),
         }
-        let m = Message { stamp, h: b.y, parts: b.parts };
+        let m = Message { stamp, h: b.y, parts: b.parts, pieces: b.pieces };
         if n < laid.all.len() {
             laid.all[n] = m;
         } else {
@@ -860,14 +875,15 @@ pub fn body(ui: &mut Ui) {
             let spot = ui.spot(rect(0.0, y, a.w - EDGE, m.h), &s_text, 0.0, Act::None);
             (spot.glow, spot.detail) = (None, moment(st, s.at));
         }
-        for (r, part) in &m.parts {
-            paint(ui, r.offset(0.0, y), part, n, s, chat.id);
+        for (i, (r, part)) in m.parts.iter().enumerate() {
+            paint(ui, r.offset(0.0, y), part, n, s, chat.id, picked::marked(st, n, m, i));
         }
         y += m.room();
     }
 }
 
-fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
+/// `marked`: what is selected of its text.
+fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64, marked: Option<Range<u32>>) {
     let (st, c) = (ui.st, ui.c);
     let copied = |piece: Option<usize>| st.chat.copied == Some((n, piece));
     let small = |ui: &mut Ui, r: Rect, glyph: char, label: &str, act: Act| {
@@ -885,6 +901,7 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
             for b in codes {
                 ui.p.fill(b.offset(r.x, r.y).inset(-2.0, 1.0), 4.0, c.track);
             }
+            picked::light(ui, p, r, marked);
             ui.p.passage(p, r, tone.of(&c), c.accent);
             for (boxes, to) in links {
                 for b in boxes {
@@ -910,7 +927,9 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
                 if done { tr("Copied") } else { tr("Copy") },
                 Act::Chat(Do::Copy(n, Some(*nth), text.clone())),
             );
-            ui.p.passage(p, rect(r.x + 12.0, r.y + 32.0, r.w - 24.0, p.height), c.text, c.accent);
+            let inner = code_in(r, p);
+            picked::light(ui, p, inner, marked);
+            ui.p.passage(p, inner, c.text, c.accent);
         }
         Part::Picture(p) => picture(ui, (id, *p), r),
         Part::Wait => ui.out.wait = Some(rect(r.x + 2.0, r.cy() - 3.0, 26.0, 6.0)),
@@ -1088,13 +1107,13 @@ mod tests {
     use smooth_core::ai::{Event, Model, Why};
     use smooth_core::edit::TextBox;
 
-    fn state() -> State {
+    pub(super) fn state() -> State {
         let mut st = crate::ui::tests::state();
         st.assistant.ready = true;
         st.cfg.assistant.model = "m".into();
         st
     }
-    fn answer(st: &mut State, text: &str) {
+    pub(super) fn answer(st: &mut State, text: &str) {
         st.chat.all.say("A question", 0, 1);
         st.chat.all.answer(1, 1);
         st.chat.all.hear(1, &Event::Text(text.into()), 2, true);
@@ -1202,7 +1221,7 @@ mod tests {
         st.chat.ripe = st.chat.card();
         assert_eq!(acts(&st), ["Delete", "Cancel"]);
     }
-    fn proposal(line: &str) -> State {
+    pub(super) fn proposal(line: &str) -> State {
         use smooth_core::ai::commands::check;
         let mut st = carded(Deal::Command, None, None);
         let id = st.chat.all.shown().id;

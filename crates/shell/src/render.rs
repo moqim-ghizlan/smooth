@@ -276,6 +276,20 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
                 st.chat.unfolded.insert((st.chat.all.shown().id, 1));
             }
         }
+        "chat-selected" | "menu-chat-words" => {
+            use smooth_core::select::{Grain, Kind, Piece, Place, Selection};
+            end(c, CODE, Event::End(Why::Done));
+            if name == "menu-chat-words" {
+                return Some(What::Menu(Menu::Words));
+            }
+            // From within the question into the code of the answer.
+            let (from, to) = (Place { turn: 0, piece: 0, unit: 9 }, Place { turn: 1, piece: 1, unit: 46 });
+            let ends = [Piece::new(0, Kind::Written, c.shown().turns[0].text()), Piece::new(1, Kind::Code, CODE.into())];
+            let all = [(0, &ends[0]), (1, &ends[1])];
+            let mut s = Selection::start(c.shown().id, from, Grain::Word, &all);
+            s.to(to, &all);
+            st.chat.picked = Some(s);
+        }
         "chat-list" | "menu-chat" | "menu-chats" => {
             st.chat.list = true;
             match name {

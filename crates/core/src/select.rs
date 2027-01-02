@@ -83,6 +83,9 @@ impl Selection {
         let first = around(at, grain, all);
         Selection { chat, grain, first, now: first }
     }
+    pub fn grain(&self) -> Grain {
+        self.grain
+    }
     /// From where it was begun to there.
     pub fn to(&mut self, at: Place, all: &Pieces) {
         let (from, to) = around(at, self.grain, all);
@@ -307,7 +310,7 @@ mod tests {
     fn answer(text: &str) -> Vec<Piece> {
         pieces(&read(text, false))
     }
-    fn of<'a>(turns: &'a [Vec<Piece>]) -> Vec<(usize, &'a Piece)> {
+    fn of(turns: &[Vec<Piece>]) -> Vec<(usize, &Piece)> {
         turns.iter().enumerate().flat_map(|(t, v)| v.iter().map(move |p| (t, p))).collect()
     }
     fn at(turn: usize, piece: usize, unit: u32) -> Place {

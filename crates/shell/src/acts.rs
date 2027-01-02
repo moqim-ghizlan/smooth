@@ -84,7 +84,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::AiService(_)
             | Act::AiModel(_)
             | Act::ForgetKey
-            | Act::Chat(crate::chat::Do::Star(_) | crate::chat::Do::Forget(_) | crate::chat::Do::ForgetAll)
+            | Act::Chat(crate::chat::Do::Star(_) | crate::chat::Do::Forget(_) | crate::chat::Do::ForgetAll | crate::chat::Do::CopyWords | crate::chat::Do::AskWords)
             | Act::Hush(..)
             | Act::Only(_)
             | Act::RestartExplorer
