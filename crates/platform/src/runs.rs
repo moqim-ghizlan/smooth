@@ -494,12 +494,15 @@ pub fn wait_port(port: u16, secs: u32, stop: &AtomicBool) -> bool {
     }
     false
 }
-/// The name of the program that listens at a port, if Windows says.
-pub fn holder(port: u16) -> Option<String> {
+/// The process that listens at a port.
+pub fn listener(port: u16) -> Option<u32> {
     let at = |p: u32| u16::from_be(p as u16) == port;
     let four = table::<MIB_TCPROW_OWNER_PID>(2).into_iter().find(|r| at(r.dwLocalPort)).map(|r| r.dwOwningPid);
-    let pid = four.or_else(|| table::<MIB_TCP6ROW_OWNER_PID>(23).into_iter().find(|r| at(r.dwLocalPort)).map(|r| r.dwOwningPid))?;
-    util::process_path(pid).map(|p| p.rsplit('\\').next().unwrap_or(&p).to_string())
+    four.or_else(|| table::<MIB_TCP6ROW_OWNER_PID>(23).into_iter().find(|r| at(r.dwLocalPort)).map(|r| r.dwOwningPid))
+}
+/// The name of its program, if Windows says.
+pub fn holder(port: u16) -> Option<String> {
+    util::process_path(listener(port)?).map(|p| p.rsplit('\\').next().unwrap_or(&p).to_string())
 }
 /// Those that listen, of one family of addresses. `T` has to be what Windows has for that family.
 fn table<T: Copy>(family: u32) -> Vec<T> {
@@ -657,6 +660,7 @@ mod tests {
         let go = AtomicBool::new(false);
         assert!(wait_port(port, 1, &go));
         let me = std::env::current_exe().unwrap();
+        assert_eq!(listener(port), Some(std::process::id()));
         assert_eq!(holder(port).as_deref(), me.file_name().and_then(|f| f.to_str()));
         drop(l);
         assert!(!wait_port(port, 1, &go) && !wait_port(port, 600, &AtomicBool::new(true)) && holder(port).is_none());

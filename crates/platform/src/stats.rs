@@ -232,6 +232,18 @@ pub fn may_end(p: &Process) -> bool {
     let (windows, own) = (crate::util::explorer(), std::env::current_exe().unwrap_or_default());
     smooth_core::stats::may_end(p, windows.trim_end_matches("explorer.exe"), &own.to_string_lossy())
 }
+/// One process alone, if Windows tells enough to end it and no other one that gets its number.
+pub fn process(pid: u32) -> Option<Process> {
+    let exe = crate::util::process_path(pid)?;
+    let (mut from, mut a, mut b, mut c) = Default::default();
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let r = GetProcessTimes(p, &mut from, &mut a, &mut b, &mut c);
+        let _ = CloseHandle(p);
+        r.ok()?;
+    }
+    Some(Process { exe, all: vec![Instance { pid, started: ft(from) }], ..Default::default() })
+}
 /// End a program and all that works for it. The list it comes from may be old by now. `false` if something is left.
 pub fn end(p: &Process) -> bool {
     may_end(p) && p.all.iter().filter(|i| !end_one(i)).count() == 0

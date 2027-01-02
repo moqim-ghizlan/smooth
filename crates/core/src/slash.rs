@@ -2,7 +2,7 @@
 //! held back, so that a slip of the finger neither reaches a service nor does something.
 use crate::i18n::tr;
 use crate::search::{plain, score};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// What belongs together in the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,9 +86,11 @@ pub struct Command {
     pub ai: bool,
     /// Something happens when it is used. Otherwise it only keeps its name.
     pub ready: bool,
+    /// On before anybody has chosen. With too many of them nobody would find anything; the others are found by typing, and switched on.
+    pub first: bool,
 }
 const fn local(id: &'static str, group: Group, name: &'static str, about: &'static str, takes: Takes, hint: &'static str) -> Command {
-    Command { id, group, name, about, hint, takes, ai: false, ready: true }
+    Command { id, group, name, about, hint, takes, ai: false, ready: true, first: true }
 }
 use Kind::*;
 use Takes::*;
@@ -147,8 +149,8 @@ pub struct Entry {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Book {
     pub own: Vec<Own>,
-    /// The ids of those that are switched off.
-    pub off: BTreeSet<String>,
+    /// The ids of those that were switched on or off. Nothing is written down for the others, so a later version can choose for them.
+    pub on: BTreeMap<String, bool>,
     /// Other names, without the slash, by the id.
     pub names: BTreeMap<String, String>,
 }
@@ -166,7 +168,7 @@ fn bare(name: &str) -> &str {
 impl Book {
     /// Also those that are off, or not there yet.
     pub fn all(&self) -> Vec<Entry> {
-        let on = |id: &str| !self.off.contains(id);
+        let on = |id: &str, first: bool| self.on.get(id).copied().unwrap_or(first);
         let ours = COMMANDS.iter().map(|c| Entry {
             id: c.id.into(),
             group: c.group,
@@ -177,7 +179,7 @@ impl Book {
             takes: c.takes,
             ai: c.ai,
             ready: c.ready,
-            on: on(c.id),
+            on: on(c.id, c.first),
         });
         let own = self.own.iter().map(|o| Entry {
             id: o.id.clone(),
@@ -189,9 +191,18 @@ impl Book {
             takes: o.takes,
             ai: o.ai,
             ready: true,
-            on: on(&o.id),
+            on: on(&o.id, true),
         });
         ours.chain(own).collect()
+    }
+    /// Switch one on or off.
+    pub fn switch(&mut self, id: &str, on: bool) {
+        self.on.insert(id.into(), on);
+    }
+    pub fn switch_group(&mut self, group: Group, on: bool) {
+        for e in self.all().into_iter().filter(|e| e.group == group) {
+            self.switch(&e.id, on);
+        }
     }
     pub fn by_id(&self, id: &str) -> Option<Entry> {
         self.all().into_iter().find(|e| e.id == id)
@@ -216,16 +227,17 @@ impl Book {
         if typed.is_empty() {
             return by(&|_| Some(0));
         }
-        let found = by(&|e| score(typed, &e.name).max(score(typed, e.english).filter(|_| !e.english.is_empty())));
+        // One that is off is only better than nothing when another one fits, too.
+        let found = by(&|e| Some(score(typed, &e.name).max(score(typed, e.english).filter(|_| !e.english.is_empty()))? - if e.on { 0 } else { 2000 }));
         // Nobody knows all the names, but what one wants to do may be in the description.
         if found.is_empty() && typed.chars().count() > 2 {
             return by(&|e| score(typed, &e.about));
         }
         found
     }
-    /// All that can be used, with the most used ones in front: those, and the others by group.
+    /// What to show before anything is typed: the most used ones, and the others by group. Without those that were never switched on.
     pub fn menu(&self, used: &[&str]) -> (Vec<Entry>, Vec<Entry>) {
-        let all: Vec<_> = self.all().into_iter().filter(|e| e.ready).collect();
+        let all: Vec<_> = self.all().into_iter().filter(|e| e.ready && (e.on || self.on.contains_key(&e.id))).collect();
         let mut first: Vec<Entry> = vec![];
         for id in used.iter().chain(&FIRST) {
             if let Some(e) = all.iter().find(|e| e.id == *id && e.on && !first.contains(e)) {
@@ -250,8 +262,14 @@ impl Book {
         self.all().into_iter().filter(|e| e.ready).map(|e| (slips(&e), e)).filter(|x| x.0 <= most).min_by_key(|x| x.0).map(|x| x.1)
     }
 }
-/// How many letters have to be put in, left out or changed.
+/// How many letters have to be put in, left out or changed. Two that have changed places are one slip.
 fn apart(a: &[char], b: &[char]) -> usize {
+    let wrong: Vec<usize> = (0..a.len().min(b.len())).filter(|i| a[*i] != b[*i]).collect();
+    if let [i, j] = wrong[..] {
+        if a.len() == b.len() && j == i + 1 && (a[i], a[j]) == (b[j], b[i]) {
+            return 1;
+        }
+    }
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, x) in a.iter().enumerate() {
         let mut left = std::mem::replace(&mut row[0], i + 1);
@@ -458,13 +476,26 @@ mod tests {
     #[test]
     fn the_most_used_come_first() {
         let _g = alone();
-        let b = Book { off: ["stop".to_string()].into(), own: vec![own("own:1", "deploy", Nothing)], ..Default::default() };
+        let b = Book { on: [("stop".to_string(), false)].into(), own: vec![own("own:1", "deploy", Nothing)], ..Default::default() };
         let (first, rest) = b.menu(&["port", "gone", "own:1", "stop"]);
         assert_eq!(ids(&first), ["port", "own:1", "space", "open", "site", "timer", "note", "status"]);
         assert_eq!(first.len() + rest.len(), b.find("").len());
         assert!(rest.iter().any(|e| e.id == "stop" && !e.on), "it stays in sight, but not in front");
         let order: Vec<_> = rest.iter().map(|e| Group::ALL.iter().position(|g| *g == e.group)).collect();
         assert!(order.is_sorted());
+    }
+    #[test]
+    fn a_whole_group_can_be_switched() {
+        let _g = alone();
+        let mut b = Book::default();
+        b.switch_group(Group::Web, false);
+        assert_eq!(b.all().iter().filter(|e| !e.on).map(|e| e.group).collect::<HashSet<_>>(), [Group::Web].into());
+        assert_eq!(ids(&b.find("site")), ["site"], "it can still be found");
+        // `/e` is the beginning of two.
+        let e = b.find("e");
+        assert!(e.iter().position(|e| e.id == "event") < e.iter().position(|e| e.id == "edge"));
+        b.switch_group(Group::Web, true);
+        assert!(b.all().iter().all(|e| e.on));
     }
     #[test]
     fn what_only_looks_like_a_command_is_not_sent_by_mistake() {
@@ -492,7 +523,7 @@ mod tests {
             ("/foo", "unknown"),
             ("/config.json what is this?", "unknown"),
             ("/minuter 10", "unknown, timer?"),
-            ("/ntoe code 4512", "unknown"),
+            ("/ntoe code 4512", "unknown, note?"),
             ("/notes code 4512", "unknown, note?"),
             ("/espace", "=space"),
             ("／espace　Shop", "=space [Shop]"),
@@ -515,8 +546,8 @@ mod tests {
         let _g = alone();
         let mut b = Book { own: vec![own("own:1", "traduis", One(Text)), own("own:2", "ship", Nothing)], ..Default::default() };
         assert_eq!(said(&b, "/traduis un\ndeux"), "=own:1 [un\ndeux]");
-        b.off.insert("own:2".into());
-        b.off.insert("open".into());
+        b.switch("own:2", false);
+        b.switch("open", false);
         assert_eq!((said(&b, "/ship"), said(&b, "/open x")), ("off own:2".into(), "off open".into()));
         b.names.insert("note".into(), "todo".into());
         assert_eq!((said(&b, "/todo milk"), said(&b, "/note milk")), ("=note [milk]".into(), "=note [milk]".into()));
