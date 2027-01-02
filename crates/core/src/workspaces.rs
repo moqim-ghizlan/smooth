@@ -152,6 +152,10 @@ impl Workspaces {
     pub fn is_empty(&self) -> bool {
         self.all.is_empty()
     }
+    /// There is no room for another one.
+    pub fn full(&self) -> bool {
+        self.all.len() >= Self::MOST
+    }
     pub fn get(&self, name: &str) -> Option<&Workspace> {
         self.all.iter().find(|w| w.name == name)
     }
@@ -215,12 +219,21 @@ impl Workspaces {
         self.all.iter_mut().filter(|w| w.name == from).for_each(|w| w.name = to.clone());
         true
     }
+    /// Bring back one that was deleted, with its number: nobody else has got it since. `false` if its name is taken, or there is no room.
+    #[must_use]
+    pub fn restore(&mut self, w: Workspace) -> bool {
+        if w.id == 0 || w.id > self.last || self.full() || self.by_id(w.id).is_some() || self.get(&w.name).is_some() {
+            return false;
+        }
+        self.all.push(w);
+        true
+    }
     pub fn remove(&mut self, name: &str) {
         self.all.retain(|w| w.name != name);
     }
 }
 /// Gives a number to each step that has none, or that of another one.
-fn number(steps: &mut [Step]) {
+pub(crate) fn number(steps: &mut [Step]) {
     let mut last = steps.iter().map(|s| s.id).filter(|id| *id < u32::MAX / 2).max().unwrap_or(0);
     for n in 0..steps.len() {
         if steps[n].id == 0 || steps[n].id >= u32::MAX / 2 || steps[..n].iter().any(|s| s.id == steps[n].id) {
@@ -350,6 +363,18 @@ mod tests {
         let all: Workspaces = serde_json::from_str(text).unwrap();
         assert_eq!(all.iter().map(|w| w.id).collect::<Vec<_>>(), [1, 7, 8]);
         assert_eq!(serde_json::from_str::<Workspaces>(&serde_json::to_string(&all).unwrap()).unwrap(), all);
+    }
+    #[test]
+    fn a_deleted_one_comes_back_as_the_one_it_was() {
+        let mut all = Workspaces::default();
+        assert!(all.keep(one("A")) && all.keep(one("B")));
+        let b = all.get("B").unwrap().clone();
+        assert!(!all.restore(b.clone()), "it is still there");
+        all.remove("B");
+        assert!(all.keep(one("C")) && all.restore(b.clone()) && all.by_id(2) == Some(&b) && all.by_id(3).unwrap().name == "C");
+        all.remove("B");
+        assert!(all.keep(one("B")) && !all.restore(b), "another one has the name now");
+        assert!(!all.restore(Workspace { id: 99, ..one("D") }), "that one was never there");
     }
     #[test]
     fn one_that_only_starts_something_is_kept_too() {

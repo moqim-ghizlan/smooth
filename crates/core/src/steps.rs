@@ -305,7 +305,7 @@ const LINE: usize = 8000;
 /// Longer waits are a mistake. The time of a pause ends by itself, and this way nobody has to end it.
 pub const LONGEST: u32 = 600;
 
-fn absolute(p: &str) -> bool {
+pub(crate) fn absolute(p: &str) -> bool {
     let b = p.as_bytes();
     p.starts_with("\\\\") || b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }

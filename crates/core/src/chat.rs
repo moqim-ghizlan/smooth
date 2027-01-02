@@ -1,7 +1,8 @@
 //! The conversations with an AI: what was said, which one is there when the chat opens, and what of it goes along with the next
 //! question. Nothing here touches the disk or the network; `shell/chat.rs` does.
-use crate::ai::{Ask, Call, CallResult, Event, Failure, Fault, Model, Part, Thought, Turn, Who, Why};
+use crate::ai::{Ask, Call, CallResult, Event, Failure, Fault, Model, Part, Thought, Tool, Turn, Who, Why};
 use crate::date::Date;
+use crate::deeds::Deed;
 use crate::edit::joined;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -48,6 +49,8 @@ pub enum Piece {
     Call(Call),
     Result(CallResult),
     Thought(Thought),
+    /// What Smooth did because of a call, or what it asks first.
+    Deed(Deed),
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,6 +63,8 @@ pub enum State {
     /// The model had no room left for the rest.
     Long,
     Refused,
+    /// Smooth has ended it: too many calls, or the same one again after it was refused.
+    Halted,
     Failed(Failure),
 }
 
@@ -103,6 +108,14 @@ impl Chat {
         for s in self.turns.iter_mut().filter(|s| s.state == State::Coming) {
             s.state = State::Stopped;
         }
+        // What was on a card then may not be right any more.
+        self.interrupt("Smooth was closed before this was decided", self.used);
+    }
+    /// For another answer to the same question. What was done stays.
+    fn make_room(&mut self) {
+        while self.turns.last().is_some_and(|s| s.who == Who::Model && !s.parts.iter().any(|p| matches!(p, Piece::Call(_) | Piece::Deed(_)))) {
+            self.turns.pop();
+        }
     }
     fn head(&self) -> Head {
         Head { id: self.id, title: self.title.clone(), made: self.made, used: self.used, kept: self.kept }
@@ -117,31 +130,43 @@ impl Chat {
     pub fn sent(&self) -> Vec<&Said> {
         let failed = |s: &Said| s.who == Who::Model && matches!(s.state, State::Failed(_) | State::Refused) && s.silent();
         let all = &self.turns;
-        let last = all.iter().rposition(|s| s.who == Who::User);
-        let out = |i: usize| failed(&all[i]) || Some(i) != last && all[i].who == Who::User && all.get(i + 1).is_some_and(failed);
+        let last = all.iter().rposition(Said::asks);
+        let out = |i: usize| failed(&all[i]) || Some(i) != last && all[i].asks() && all.get(i + 1).is_some_and(failed);
         (0..all.len()).filter(|i| !out(*i)).map(|i| &all[i]).collect()
     }
     /// Whether the model has to read a picture.
     pub fn shows_pictures(&self) -> bool {
         self.sent().iter().any(|s| s.pictures().next().is_some())
     }
-    /// All of it as a question. `picture` gives the bytes of one; one that is lost is left out.
-    pub fn ask(&self, system: String, picture: impl Fn(u32) -> Option<Arc<[u8]>>) -> Ask {
+    /// All of it as a question. `picture` gives the bytes of one; one that is lost is left out. Without `tools` nothing is said about
+    /// those that were used before: some services refuse that, and the names of workspaces stay here.
+    pub fn ask(&self, system: String, tools: Vec<Tool>, picture: impl Fn(u32) -> Option<Arc<[u8]>>) -> Ask {
         let part = |p: &Piece| match p {
             Piece::Text(t) => Some(Part::Text(t.clone())),
             Piece::Picture(n) => picture(*n).map(|bytes| Part::Image { kind: "image/png", bytes }),
+            Piece::Call(_) | Piece::Result(_) | Piece::Thought(_) | Piece::Deed(_) if tools.is_empty() => None,
             Piece::Call(c) => Some(Part::Call(c.clone())),
             Piece::Result(r) => Some(Part::Result(r.clone())),
             Piece::Thought(t) => Some(Part::Thought(t.clone())),
+            Piece::Deed(d) => d.told().map(Part::Text),
         };
         let turns = self.sent().into_iter().map(|s| Turn { who: s.who, parts: s.parts.iter().filter_map(part).collect() });
-        Ask { system, turns: turns.collect(), tools: vec![] }
+        let turns = turns.filter(|t| !t.parts.is_empty()).collect();
+        Ask { system, turns, tools }
     }
     /// About how many tokens it has: what the service said last, and an estimate for what came after.
     pub fn size(&self) -> u32 {
         let sent = self.sent();
         let (told, from) = sent.iter().enumerate().rev().find_map(|(i, s)| Some((s.size?, i + 1))).unwrap_or((0, 0));
-        sent[from..].iter().map(|s| weight(&s.text(), s.pictures().count())).fold(told, u32::saturating_add)
+        let tools = |s: &Said| {
+            let of = |p: &Piece| match p {
+                Piece::Call(c) => weight(&c.args, 0),
+                Piece::Result(r) => weight(&r.text, 0),
+                _ => 0,
+            };
+            s.parts.iter().map(of).fold(0, u32::saturating_add)
+        };
+        sent[from..].iter().map(|s| weight(&s.text(), s.pictures().count()).saturating_add(tools(s))).fold(told, u32::saturating_add)
     }
 }
 
@@ -365,6 +390,7 @@ impl Chats {
     }
     /// An empty one. The one on the screen is enough if it is empty itself.
     pub fn begin(&mut self, now: i64) {
+        self.expire(now);
         self.before = None;
         if self.open.get(&self.shown).is_some_and(Chat::is_empty) {
             return;
@@ -381,6 +407,9 @@ impl Chats {
             c.settle();
             self.index.put(&c);
             self.open.insert(id, c);
+        }
+        if self.shown != id {
+            self.expire(self.get(self.shown).map_or(0, |c| c.used));
         }
         (self.shown, self.before) = (id, None);
         self.unseen.take_if(|u| *u == id);
@@ -407,6 +436,20 @@ impl Chats {
     pub fn leave(&mut self, now: i64, session: &str) {
         self.index.left = Some(Left { chat: self.shown, at: now, session: session.into() });
     }
+    /// Nobody looks at the conversation on the screen any more, so what is asked there is off the table. Gives whether anything was.
+    pub fn expire(&mut self, now: i64) -> bool {
+        self.open.get_mut(&self.shown).is_some_and(|c| c.waiting().is_some() && c.interrupt("The user has left without an answer", now))
+    }
+    /// Takes one out for a moment, to do with it what needs all the rest. It has to be put back.
+    pub fn take(&mut self, id: u64) -> Option<Chat> {
+        self.open.remove(&id)
+    }
+    pub fn put(&mut self, c: Chat) {
+        if !c.is_empty() {
+            self.index.put(&c);
+        }
+        self.open.insert(c.id, c);
+    }
     /// What was written goes into the conversation on the screen, and an answer is waited for. Gives the numbers the pictures get.
     pub fn say(&mut self, text: &str, pictures: usize, now: i64) -> Vec<u32> {
         if !self.open.contains_key(&self.shown) {
@@ -416,6 +459,7 @@ impl Chats {
         let Some(c) = self.open.get_mut(&self.shown) else { return vec![] };
         let first = c.next_picture();
         let numbers: Vec<u32> = (0..pictures as u32).map(|n| first.saturating_add(n)).collect();
+        c.interrupt("The user has written a new message instead", now);
         let text = Some(text.trim_end()).filter(|t| !t.trim().is_empty());
         let parts = numbers.iter().map(|n| Piece::Picture(*n)).chain(text.map(|t| Piece::Text(t.into()))).collect();
         if c.is_empty() {
@@ -428,10 +472,12 @@ impl Chats {
     }
     /// The last question is being asked; `turn` is the number of its answer. What came of it before makes room.
     pub fn answer(&mut self, turn: u64, now: i64) {
-        let Some(c) = self.open.get_mut(&self.shown) else { return };
-        while c.turns.last().is_some_and(|s| s.who == Who::Model) {
-            c.turns.pop();
-        }
+        self.answer_in(self.shown, turn, now);
+    }
+    /// The same in any conversation: after a tool was used the AI goes on, whoever is looking.
+    pub fn answer_in(&mut self, id: u64, turn: u64, now: i64) {
+        let Some(c) = self.open.get_mut(&id) else { return };
+        c.make_room();
         c.turns.push(Said { state: State::Coming, ..Said::new(Who::Model, vec![], now) });
         c.used = now;
         self.answering = Some((turn, c.id));
@@ -442,7 +488,11 @@ impl Chats {
             return None;
         }
         let c = self.open.get_mut(&self.shown)?;
-        let at = c.turns.iter().rposition(|s| s.who == Who::User)?;
+        let at = c.turns.iter().rposition(Said::asks)?;
+        // What was done cannot be taken back with the question.
+        if c.turns[at..].iter().any(|s| s.deeds().next().is_some()) {
+            return None;
+        }
         let s = c.turns.drain(at..).next()?;
         if c.is_empty() {
             // It is not in the list while there is nothing in it.
@@ -473,6 +523,9 @@ impl Chats {
                     Why::Cut => State::Failed(Failure::new(Fault::Offline)),
                     Why::Failed(f) => State::Failed(f.clone()),
                 };
+                if state != State::Whole {
+                    c.interrupt("The answer was not complete", now);
+                }
                 self.end(state, now, seen);
                 return Heard::End(id);
             }
@@ -488,10 +541,11 @@ impl Chats {
     }
     /// It was never asked.
     pub fn fail(&mut self, f: Failure, now: i64) {
-        if let Some(c) = self.open.get_mut(&self.shown) {
-            while c.turns.last().is_some_and(|s| s.who == Who::Model) {
-                c.turns.pop();
-            }
+        self.fail_in(self.shown, f, now);
+    }
+    pub fn fail_in(&mut self, id: u64, f: Failure, now: i64) {
+        if let Some(c) = self.open.get_mut(&id) {
+            c.make_room();
             c.turns.push(Said { state: State::Failed(f), ..Said::new(Who::Model, vec![], now) });
         }
     }
@@ -691,7 +745,7 @@ mod tests {
     #[test]
     fn errors_are_never_told_to_the_model() {
         let mut c = talked();
-        let texts = |c: &Chats| c.shown().ask("s".into(), |_| None).turns.iter().map(|t| (t.who, t.parts.len())).collect::<Vec<_>>();
+        let texts = |c: &Chats| c.shown().ask("s".into(), vec![], |_| None).turns.iter().map(|t| (t.who, t.parts.len())).collect::<Vec<_>>();
         c.say("Look", 1, 1000);
         c.answer(2, 1000);
         let f = Failure { fault: Fault::Question, said: "no pictures here".into() };

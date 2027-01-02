@@ -16,6 +16,7 @@ pub mod copilot;
 pub mod corners;
 pub mod counters;
 pub mod date;
+pub mod deeds;
 pub mod downloads;
 pub mod edit;
 pub mod edits;

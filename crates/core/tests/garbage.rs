@@ -397,7 +397,7 @@ fn conversations() {
     feed(&[seed], |t| {
         let Ok(mut c) = serde_json::from_str::<chat::Chat>(t) else { return };
         c.settle();
-        let _ = (c.size(), c.shows_pictures(), c.ask(String::new(), |_| None), chat::hurdle(&c, t, 2, None));
+        let _ = (c.size(), c.shows_pictures(), c.ask(String::new(), vec![], |_| None), chat::hurdle(&c, t, 2, None));
         let mut all = chat::Chats::new(chat::Index::rebuild([&c].into_iter()));
         all.show(c.id, |_| Some(c.clone()));
         let _ = (all.say(t, 2, 5), all.take_back(), chat::title(t));
@@ -427,4 +427,51 @@ fn places_of_secrets() {
             }
         },
     );
+}
+
+#[test]
+fn what_an_ai_asks_for() {
+    use ai::tools::{consent, direct, understand, version, Consent, Wish, World};
+    let list = r#"[{"id":1,"name":"Shop","folder":"C:\\shop","steps":[{"id":1,"do":"app","target":"code","args":["."]},{"id":2,"do":"run","line":"npm start --token abc","lasts":true}]}]"#;
+    let have: workspaces::Workspaces = serde_json::from_str(list).unwrap();
+    let version = version(have.by_id(1).unwrap());
+    let change = format!(
+        r#"{{"number":1,"version":"{version}","changes":[{{"do":"replace","step":2,"new":{{"run":"npm test --token ‹secret-1›"}}}},{{"do":"add","after":1,"new":{{"kind":"pages","pages":["http://localhost:1"]}}}},{{"do":"move","step":1}},{{"do":"rename","name":"B"}},{{"do":"folder","to":"D:\\x"}}]}}"#
+    );
+    let new = r#"{"name":"Blog","folder":"C:\\blog","steps":[{"kind":"server","run":"npm run dev","shell":"cmd","window":true,"waits":false},{"kind":"port","port":3000.0,"seconds":5},{"kind":"app","run":"code","arguments":"-n \"C:\\a b\\\\\""},{"kind":"pause","seconds":1}]}"#;
+    feed(&[&change, new, r#"{"number":1,"how":"force"}"#, r#"{"number":1,"name":"Shop 2"}"#, "{}"], |t| {
+        for tool in ai::tools::all() {
+            let call = ai::Call { name: tool.name, args: t.into(), ..Default::default() };
+            let Ok(wish) = understand(&call, &have) else { continue };
+            let asked = consent(&wish, &World { have: &have, allowed: &|_| true, live: &|_| None });
+            match &wish {
+                Wish::Create(w) | Wish::Change { now: w, .. } | Wish::Copy { now: w, .. } => {
+                    let Consent::Show(card) = &asked else { panic!("{t}") };
+                    // What nobody could see on the card does not get there.
+                    assert!(w.steps.len() <= 30 && !w.name.is_empty() && w.steps.iter().all(|s| !s.brief().contains(['\u{0}', '\n']) && !s.brief().contains("‹secret")), "{t}");
+                    assert!(card.rows().len() >= w.steps.len());
+                    let mut all = have.clone();
+                    assert!(if w.id == 0 { all.keep(w.clone()) } else { all.change(w.clone()) }, "{t}");
+                    assert!(all.iter().any(|k| k.name == w.name && k.steps == w.steps), "it is kept as it was shown: {t}");
+                }
+                Wish::Delete(_) => assert!(matches!(asked, Consent::Show(_))),
+                _ => {}
+            }
+        }
+    });
+    feed(&["lance-moi le workspace Shop", "start shop!"], |t| {
+        let _ = direct(t, &have);
+    });
+}
+
+#[test]
+fn deeds_from_a_file() {
+    let seed = r#"{"id":3,"turns":[{"who":"user","parts":[{"text":"a"}]},{"who":"model","parts":[{"call":{"id":"a","name":"delete_workspace","args":"{\"number\":1}"}},{"deed":{"no":1,"call":"a","deal":"delete","name":"Shop","id":1,"stand":"waiting","card":{"deal":"delete","was":{"id":1,"name":"Shop","steps":[{"do":"pause","secs":1}]}},"at":5}},{"call":{"id":"b","name":"list_workspaces","args":""}}]},{"who":"user","parts":[{"result":{"id":"a","name":"delete_workspace","text":"x","failed":true}}]}]}"#;
+    feed(&[seed], |t| {
+        let Ok(mut c) = serde_json::from_str::<chat::Chat>(t) else { return };
+        let _ = c.waiting().and_then(|d| d.card.as_ref()).map(|c| (c.rows().len(), c.name()));
+        c.settle();
+        assert!(c.waiting().is_none(), "nothing from a file can be clicked: {t}");
+        let _ = (c.size(), c.ask(String::new(), ai::tools::all(), |_| None));
+    });
 }

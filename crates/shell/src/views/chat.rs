@@ -220,6 +220,7 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
         Came::Stopped => (tr("Stopped"), Tone::Dim),
         Came::Long => (tr("The model had no room for the rest"), Tone::Dim),
         Came::Refused => (tr("The service does not answer this"), Tone::Dim),
+        Came::Halted => (tr("Stopped"), Tone::Dim),
         Came::Failed(f) => (f.fault.text(), Tone::Bad),
         Came::Whole | Came::Coming => ("", Tone::Dim),
     };

@@ -486,7 +486,7 @@ impl App {
     fn ask_chat(&mut self) {
         let (id, now) = (self.st.chat.all.shown().id, util::now());
         self.load_pictures(id);
-        let ask = self.st.chat.all.shown().ask(system(self.st.today()), |n| self.talk.bytes.get(&(id, n)).cloned());
+        let ask = self.st.chat.all.shown().ask(system(self.st.today()), vec![], |n| self.talk.bytes.get(&(id, n)).cloned());
         let asked = self.ask_ai(&ask);
         let all = &mut self.st.chat.all;
         match asked {
