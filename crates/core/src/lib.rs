@@ -21,6 +21,7 @@ pub mod downloads;
 pub mod edit;
 pub mod edits;
 pub mod feeds;
+pub mod finding;
 pub mod finger;
 pub mod flow;
 pub mod gpu;
