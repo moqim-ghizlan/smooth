@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod ask;
 mod clips;
+mod corners;
 mod drop;
 mod guard;
 mod icons;
@@ -23,6 +24,7 @@ mod uia;
 mod update;
 mod views;
 mod win;
+mod workspaces;
 
 use smooth_platform::{taskbar, util};
 use std::time::{Duration, Instant};

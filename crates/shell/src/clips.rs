@@ -13,8 +13,10 @@ use crate::win;
 use smooth_compose::Bitmap;
 use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
+use smooth_core::qr_read::Unread;
 use smooth_core::rect;
+use smooth_core::scanned::Scanned;
 use smooth_core::secrets::looks_secret;
 use smooth_core::stash::{is_shot, Picture, Sort, Stash, StashKind};
 use smooth_platform::image::Pixels;
@@ -337,6 +339,28 @@ impl App {
                 }
             }
             Err(e) => self.say(tr("Windows could not read this picture"), &e),
+        }
+    }
+    /// What a QR code says is copied, and never opened by itself: until now nobody could see where it leads.
+    pub fn qr(&mut self, found: Result<Result<String, Unread>, String>) {
+        let text = match found {
+            Ok(Ok(t)) if !t.is_empty() => t,
+            Ok(Err(Unread::Unknown)) => return self.say(tr("This kind of QR code cannot be read"), ""),
+            Ok(_) => return self.say(tr("No QR code in this picture"), ""),
+            Err(e) => return self.say(tr("Windows could not read this picture"), &e),
+        };
+        let what = Scanned::new(&text);
+        if !(if what.secret() { self.copy_code(&text) } else { self.copy(&text) }) {
+            return;
+        }
+        match &what {
+            Scanned::Link(shown) => self.say_long(tr("Copied"), shown, To::Link(text.clone())),
+            Scanned::Text(shown) => self.say(tr("Text copied"), shown),
+            Scanned::Network(name) => self.say(tr("Copied"), &pair(tr("Wi-Fi"), name)),
+            Scanned::Secret => self.say(tr("Copied"), tr("It is a secret, so it is not shown")),
+        }
+        if !what.secret() && self.remembers(&text) {
+            self.keep(StashKind::Text(text));
         }
     }
     /// Copy it, go back to the window the user was in, and press Ctrl+V there.

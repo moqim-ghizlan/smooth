@@ -21,7 +21,8 @@ ends, or put them all on one strip of glass from side to side. Icons grow under 
 that can be dragged to where the window should go, a program that wants you turns amber. It appears on every screen, at
 the bottom, at the top or upright at one of the sides. It can hide by itself, always or only while a window reaches it:
 touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
-when a program wants you.
+when a program wants you. Screen time can tell you once a day that an app had its time; nothing is ever closed.
+A corner of the screen can open Start or Task View, show the desktop or lock the computer once the pointer has rested there, if you choose so.
 
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
@@ -36,13 +37,15 @@ notification, a volume change, a microphone or camera in use, a login code to co
 
 - player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
-- to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event. The pill can remind you a few
+- to-do list, notifications, calendar. A right click on a notification brings it back in an hour, in the evening or the next morning.
+  “Dentist at 3 pm tomorrow” is enough to add an event, and “Gym every Monday 6pm” one that comes back. The pill can remind you a few
   minutes before one, and when it is a video call, a click joins it. The days of a second calendar can stand below those of the
   month: the Persian, Islamic or Hebrew one, or the lunar one of China, Vietnam or Korea. The first three can also count the months.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
-The text in a picture can be copied, and a link becomes a QR code for your phone. How many things stay, and for how long, is up to you.
+The text in a picture can be copied, and a link becomes a QR code for your phone. The other way round, the QR code in a screenshot is read on
+your computer: you see which site it leads to, and nothing opens until you say so. How many things stay, and for how long, is up to you.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
@@ -50,10 +53,15 @@ A finished download can wait there in the same way, if you switch that on under 
 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
+**Workspaces** remember where your windows are. Arrange them as you like, give them a name with a right click on the bar, and that name puts them back
+later, from the same place or from the search. Only windows that are open move; nothing is started, closed or brought to you from another
+virtual desktop, and programs that run as administrator stay where they are.
+
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
 the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it. One slip of the fingers does no harm, nor does Russian typed on the English layout or the other way round.
-What you chose for the same letters before comes first. Pinned apps can be dragged into order, and onto one another to make a folder.
+What you chose for the same letters before comes first. Type `Dentist tomorrow 3pm` and Enter puts it in your calendar; without a time
+it becomes a to-do, and both are found again by their name. Pinned apps can be dragged into order, and onto one another to make a folder.
 Below them are all apps, as tiles or as a list with letters. Start opens out of the pill, at its button or in the middle of the screen, and the web is
 searched with the engine you like, or with an address of your own.
 
@@ -233,9 +241,11 @@ else talks to the network only once you switch it on:
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
-pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
+pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
+code cannot be put off. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
 you drag out or open is an ordinary file from then on. The list can be switched off, and
-leaves out what password managers mark as private, and text that looks like an access key. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
+leaves out what password managers mark as private, and text that looks like an access key. What
+Illustrator copies is not looked at, because it would be disturbed; `not_from` under `[feeds]` in `config.toml` can name other programs. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
 switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
 also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in anywhere,
 and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which
@@ -251,7 +261,8 @@ A program in the place of the taskbar sees more than most. None of this leaves y
   records a microphone or a camera, and only asks Windows which programs do.
 - **Screen.** Windows draws the previews of windows itself, without giving Smooth the pictures. Only the colour picker looks at the screen, at the one point
   under the pointer.
-- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the lists of games of Steam, and
+- **Files of others.** The list of notifications of Windows, the recent files, the names of new downloads if you want to be told, the bookmarks of Chrome, Edge and Brave
+  if you want them in the search, the lists of games of Steam, and
   what T3 Code, the Claude app, Codex, Copilot, OpenCode and Orca keep about limits and sessions. Changed are only the status line of Claude Code when you connect it, with a copy of the old
   file beside it, and the shortcut to a recent file that you take off the list.
 
@@ -260,6 +271,29 @@ A program in the place of the taskbar sees more than most. None of this leaves y
 If you keep them apart with `CLAUDE_CONFIG_DIR`, each account shows up on its own, named after its folder: `.claude-work` is *Claude work*.
 Smooth connects one folder by itself. For the others, copy the `statusLine` part of that `settings.json` into theirs. Claude Code inside
 WSL can use the same command, with the path of Linux and `WSLENV=CLAUDE_CONFIG_DIR` in front of it.
+
+## Modes
+
+A mode is a name for what you want to have different for a while: islands to leave out, dark or light, quiet. It lies on top of your settings and
+never changes them, so leaving it brings back exactly what you had. There is no page for them yet; write up to six into `config.toml`, and they are there as
+soon as the file is saved:
+
+```toml
+[[modes.list]]
+name = "Work"
+without = ["gpu", "screen-time"]
+theme = "light"
+
+[[modes.list]]
+name = "Evening"
+without = ["cpu", "memory", "github"]
+theme = "dark"
+quiet = true
+```
+
+What you leave out of a mode stays as it is. Choose one with a right click on the bar, by typing its name in Start, or with the tile *Mode* in quick settings,
+which you can switch on under *Settings → Quick settings*. The pill, the apps and the clock cannot be left out. The settings say where a mode has changed
+something, and what you choose there counts at once, also against the mode.
 
 ## Limits from anywhere
 

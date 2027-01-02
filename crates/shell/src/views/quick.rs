@@ -159,6 +159,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Cast => (g::CAST, tr("Cast")),
         Tile::Project => (g::SCREEN, tr("Project")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
+        Tile::Mode => (g::LAYERS, tr("Mode")),
     }
 }
 /// Where a right click leads: to the page Windows has for it, or else to the list of tiles.
@@ -182,7 +183,11 @@ fn page(t: Tile) -> Act {
 }
 /// Whether this computer has any use for it.
 pub fn useful(st: &State, t: Tile) -> bool {
-    t != Tile::BatterySaver || st.battery.is_some()
+    match t {
+        Tile::BatterySaver => st.battery.is_some(),
+        Tile::Mode => !st.cfg.modes.list.is_empty(),
+        _ => true,
+    }
 }
 /// Those of one kind that are shown, in their order.
 fn tiles(st: &State, wide: bool) -> Vec<Tile> {
@@ -414,14 +419,17 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
     let (st, dark) = (ui.st, ui.c.dark);
     let (mut glyph, mut name) = tile(t);
     let (on, act) = match t {
-        Tile::Quiet => (Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+        Tile::Quiet => {
+            name = st.cfg.quiet_mode().map_or(name, |m| &m.name);
+            (Some(st.cfg.do_not_disturb()), Act::Set(Rc::new(|c| c.choose_quiet(!c.do_not_disturb()))))
+        }
         Tile::Focus => {
             let on = st.timer.as_ref().is_some_and(|t| t.focus);
             (Some(on), if on { Act::TimerStop } else { Act::Focus })
         }
         Tile::Theme => {
             name = if dark { tr("Dark") } else { tr("Light") };
-            (Some(dark), Act::Set(Rc::new(move |c| c.look.theme = if dark { Theme::Light } else { Theme::Dark })))
+            (Some(dark), Act::Set(Rc::new(move |c| c.choose_theme(if dark { Theme::Light } else { Theme::Dark }))))
         }
         Tile::Screenshot => (None, Act::Url("ms-screenclip:".into())),
         Tile::ColourPicker => (None, Act::ColorPicker),
@@ -439,6 +447,15 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
         Tile::Project => (None, Act::Url(smooth_platform::util::system("DisplaySwitch.exe"))),
         Tile::Accessibility => (None, page(t)),
+        Tile::Mode => {
+            let now = st.cfg.mode();
+            name = now.map_or(name, |m| &m.name);
+            let act = match &st.cfg.modes.list[..] {
+                [one] => Act::UseMode(now.is_none().then(|| one.name.clone())),
+                _ => Act::Open(What::Menu(Menu::Modes)),
+            };
+            (Some(now.is_some()), act)
+        }
         _ => return,
     };
     small(ui, r, t, glyph, name, on, act);
@@ -973,6 +990,8 @@ mod tests {
         let easel = Easel::new();
         let mut st = state();
         st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: None });
+        // Without one its tile would have nothing to do.
+        st.cfg.modes.list = vec![smooth_core::config::Mode { name: "Work".into(), ..Default::default() }];
         let ctx = screen(1080.0);
         for n in 0..=Tile::ALL.len() {
             st.cfg.quick.tiles = Tile::ALL[..n].to_vec();

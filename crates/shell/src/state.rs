@@ -12,7 +12,9 @@ use smooth_core::habits::Habits;
 use smooth_core::i18n::{self, tr};
 use smooth_core::ics::Event;
 use smooth_core::jumps::Group;
+use smooth_core::later::{self, When};
 use smooth_core::lyrics::{self, Line};
+use smooth_core::quickadd;
 use smooth_core::release::{Release, Version};
 use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
@@ -21,6 +23,7 @@ use smooth_core::tasks::{Aside, Task};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+use smooth_platform::notify::Note;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -45,6 +48,8 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
+    /// Where the windows were, under a name.
+    Workspaces,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -77,6 +82,8 @@ pub enum Menu {
     App(String),
     /// An app with an icon for each window, and this one.
     One(String, isize),
+    /// The question before all programs of an app are ended, when there are several.
+    EndApp(String),
     StartApp(String),
     StartFolder(u32),
     /// The letters all apps begin with.
@@ -117,8 +124,19 @@ pub enum Menu {
     /// How much of the limits is on the bar.
     Limits,
     Stash(u64),
-    /// Whoever sent a notification, or only flashed.
-    Sender(String, bool),
+    /// The modes somebody has made.
+    Modes,
+    /// One of those that were kept, and the question before another one takes its name.
+    Workspace(String),
+    ReplaceWorkspace(String),
+    /// What this corner of the screen can do.
+    Corner(smooth_core::corners::Corner),
+    /// How long an app may be in front before the pill says so.
+    Limit(String),
+    /// The question what of an event that comes back is to go, and the day it was asked on.
+    Series(Rc<OwnEvent>, Date),
+    /// Whoever sent a notification, or only flashed, and what it said.
+    Sender(String, bool, Option<Rc<Note>>),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// The virtual desktops.
@@ -185,6 +203,8 @@ pub enum Field {
     Clips,
     /// The search in the settings.
     Find,
+    /// The name for the windows that are open.
+    Workspace,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -316,6 +336,8 @@ pub enum Act {
     ClipsClear,
     /// Copy the words in a picture.
     Words(String),
+    /// Copy what a QR code in a picture says.
+    Qr(String),
     /// Look at what is selected in the list with all the room there is, or go back to the list.
     Peek,
     Sort(Sort),
@@ -327,15 +349,35 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    /// Say it again then.
+    Later(Rc<Note>, When),
     NotesDismiss(Vec<u32>),
     /// Show all notifications of a sender, or only the newest again.
     Unfold(String),
     NotesClear,
     CopyCode,
     Day(Date),
+    /// Open the calendar at that day.
+    ShowDay(Date),
+    /// Open the home panel with that list.
+    ShowTab(Tab),
+    /// Note down what was typed in Start. Without a time: whether it is a thing to do, or an event of the whole day.
+    /// The words and not what they mean, as that is another day after midnight.
+    Jot(String, bool),
+    /// The mode of that name, or none.
+    UseMode(Option<String>),
+    /// Put the windows back where they were under that name.
+    PutBack(String),
+    /// Keep where they are now under that name.
+    KeepWindows(String),
+    RenameWorkspace(String),
+    ForgetWorkspace(String),
     Forecast(usize),
     Month,
     EventDelete(usize),
+    /// The same for one that comes back: that day of it, or all of them. It is named by all there is to know about it, as the
+    /// list can change while the menu asks.
+    SeriesDelete(Rc<OwnEvent>, Option<Date>),
     Field(Field),
     Submit(Field),
     Slide(Slide),
@@ -490,6 +532,10 @@ pub enum To {
     Timer(bool),
     /// Something in the calendar, with the address if it is a video call.
     Event(Option<String>),
+    /// The time of an app that was in front as long as its limit.
+    Limit(String),
+    /// The address in a QR code. Only its button opens it, as it is too easy to click the message without reading it.
+    Link(String),
 }
 
 /// What is known about new versions.
@@ -729,9 +775,16 @@ pub struct State {
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
+    /// When those of them that come back do so, and their numbers; see `find_again`.
+    again: Vec<(i64, usize)>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
+    /// Notifications that were put off.
+    pub later: later::List,
+    pub workspaces: smooth_core::workspaces::Workspaces,
+    /// The one whose name is being changed.
+    pub renames: Option<String>,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -743,6 +796,8 @@ pub struct State {
     pub desks: os::desks::Desks,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
+    /// Those of the browsers, if they are wanted.
+    pub bookmarks: Vec<smooth_core::bookmarks::Bookmark>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -930,9 +985,13 @@ impl State {
             towns: vec![],
             events: vec![],
             own: vec![],
+            again: vec![],
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
+            later: Default::default(),
+            workspaces: Default::default(),
+            renames: None,
             habits: Default::default(),
             accounts: vec![],
             found: Default::default(),
@@ -942,6 +1001,7 @@ impl State {
             desks: Default::default(),
             wallpapers: vec![],
             recent: vec![],
+            bookmarks: vec![],
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
@@ -1061,6 +1121,23 @@ impl State {
     }
     pub fn long_date(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::long_date(day), |d| i18n::weekday_and_day(day.weekday(), &d.number, &d.month))
+    }
+    /// A day and maybe a time in full, for what is not shown beside a calendar: with the year if it is not within twelve months.
+    pub fn when(&self, day: Date, minutes: Option<i64>) -> String {
+        let today = self.today();
+        let mut s = if day == today { tr("Today").to_string() } else { i18n::capital(&self.long_date(day)) };
+        if !(-180..365).contains(&(day.days() - today.days())) {
+            s += &format!(" {}", self.dated(day).map_or_else(|| day.y.to_string(), |d| d.year.clone()));
+        }
+        if let Some(m) = minutes {
+            s += &format!(" · {}", self.clock(m));
+        }
+        s
+    }
+    /// When something that was typed takes place, and how often.
+    pub fn first_time(&self, e: &quickadd::Entry) -> String {
+        let when = self.when(e.day, e.minutes);
+        e.repeat.map_or(when.clone(), |r| format!("{} · {when}", crate::views::home::every(r.rule())))
     }
     pub fn month_year(&self, day: Date) -> String {
         self.dated(day).map_or_else(|| i18n::month_year(day), |d| i18n::month_and_year(&d.title, &d.year))
@@ -1214,7 +1291,7 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !self.cfg.hides(*i))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -1232,6 +1309,17 @@ impl State {
         pids.sort_unstable();
         pids.dedup();
         pids
+    }
+    /// The files of the programs behind the windows of an app, each once. More than one can also mean that a window was taken
+    /// for one of another app.
+    pub fn files(&self, id: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = vec![];
+        for w in self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)) {
+            if !out.iter().any(|e| e.eq_ignore_ascii_case(&w.exe)) {
+                out.push(&w.exe);
+            }
+        }
+        out
     }
     /// The window that a button stands for, if each has its own.
     pub fn one(&self, t: &Task) -> Option<&os::wins::Win> {
@@ -1473,17 +1561,37 @@ impl State {
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
-        let own = self.own.iter().filter(|e| !e.is_all_day()).map(|e| (e.start, e.title.as_str()));
+        let own = self.own_times().filter(|e| !e.2.is_all_day()).map(|(start, _, e)| (start, e.title.as_str()));
         events.chain(own).filter(|e| (self.now - 300..=self.now + 3600).contains(&e.0)).min_by_key(|e| e.0)
     }
     /// The address of the video call that starts then, once it is time to go there.
     pub fn call(&self, start: i64) -> Option<&String> {
         self.events.iter().filter(|e| e.start == start && start - self.now <= 600).find_map(|e| e.link.as_ref())
     }
+    /// Each time one of the own events takes place, and its number. One that comes back does so many times.
+    pub fn own_times(&self) -> impl Iterator<Item = (i64, usize, &OwnEvent)> {
+        let once = self.own.iter().enumerate().filter(|(_, e)| !e.comes_back()).map(|(i, e)| (e.start, i, e));
+        once.chain(self.again.iter().filter_map(|(start, i)| Some((*start, *i, self.own.get(*i)?))))
+    }
+    /// Take one that comes back away, or only on that day. Not when it is no longer what somebody was asked about.
+    pub fn end_series(&mut self, e: &OwnEvent, day: Option<Date>) -> bool {
+        let Some(i) = self.own.iter().position(|o| o == e) else { return false };
+        match day {
+            Some(day) => self.own[i].except.push(day),
+            None => drop(self.own.remove(i)),
+        }
+        true
+    }
+    /// For as long as what the calendars say is known. Everything that changes the events or the day asks for this, so that
+    /// drawing does not have to.
+    pub fn find_again(&mut self) {
+        let today = self.today();
+        self.again = smooth_core::store::again(&self.own, today.add(-60).at(0), today.add(370).at(0));
+    }
     /// What there is on one day: events of the calendars, and own ones with their numbers.
-    fn planned(&self, day: Date) -> (impl Iterator<Item = &Event>, impl Iterator<Item = (usize, &OwnEvent)>) {
+    fn planned(&self, day: Date) -> (impl Iterator<Item = &Event>, impl Iterator<Item = (i64, usize, &OwnEvent)>) {
         let (a, b) = (day.at(0), day.add(1).at(0));
-        (self.events.iter().filter(move |e| e.start < b && e.end.max(e.start + 1) > a), self.own.iter().enumerate().filter(move |(_, e)| e.start >= a && e.start < b))
+        (self.events.iter().filter(move |e| e.start < b && e.end.max(e.start + 1) > a), self.own_times().filter(move |e| e.0 >= a && e.0 < b))
     }
     /// How many that are, for the dots under a day. More than `most` are not counted.
     pub fn count(&self, day: Date, most: usize) -> usize {
@@ -1495,7 +1603,7 @@ impl State {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let (events, own) = self.planned(day);
         let mut v: Vec<_> = events.map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None, e.link.clone())).collect();
-        v.extend(own.map(|(i, e)| (e.start, if e.is_all_day() { b } else { e.start }, e.title.clone(), String::new(), Some(i), None)));
+        v.extend(own.map(|(start, i, e)| (start, if e.is_all_day() { b } else { start }, e.title.clone(), String::new(), Some(i), None)));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }
@@ -1638,6 +1746,23 @@ pub mod tests {
         assert_eq!((st.hide_on(2), st.islands_on(2).count(), st.only()), (Hide::Never, 7, None));
     }
     #[test]
+    fn a_mode_leaves_islands_out_on_every_screen() {
+        let mut st = with(vec![]);
+        let display = |monitor, key: &str| Display { monitor, key: key.into(), name: key.into() };
+        st.displays = vec![display(1, "desk"), display(2, "tv")];
+        st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps];
+        (st.cfg.bar.left, st.cfg.bar.right) = (vec![], vec![]);
+        st.cfg.bar.on_screen("tv", |s| s.without = vec![Island::Cpu]);
+        let shown = |st: &State| [1, 2].map(|m| st.islands_on(m).collect::<Vec<_>>());
+        let first = shown(&st);
+        st.cfg.modes.list = vec![smooth_core::config::Mode { name: "Work".into(), without: vec![Island::Memory], ..Default::default() }];
+        assert_eq!(shown(&st), first);
+        st.cfg.use_mode(Some("Work"));
+        assert_eq!(shown(&st), [vec![Island::Cpu, Island::Status, Island::Pill, Island::Apps], vec![Island::Status, Island::Pill, Island::Apps]]);
+        st.cfg.use_mode(None);
+        assert_eq!(shown(&st), first);
+    }
+    #[test]
     fn the_calendar_turns_by_what_it_shows() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         st.day = Date::new(2026, 1, 31);
@@ -1753,7 +1878,7 @@ pub mod tests {
         assert!(st.between_songs(None, false) && !st.between_songs(Some(&track("a", true)), false));
         assert!(!st.between_songs(Some(&paused), false), "the song stays in the pill anyway");
         st.now = Date::new(2026, 12, 24).at(14 * 60 + 30);
-        st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600, all_day: None }];
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600, all_day: None, ..Default::default() }];
         assert!(st.between_songs(Some(&paused), false));
         assert!(!st.between_songs(Some(&paused), true) && !st.between_songs(Some(&other), false));
     }
@@ -1883,14 +2008,14 @@ pub mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
-        st.own = (0..5).map(|h| OwnEvent { title: "x".into(), start: d.at(h * 60), all_day: None }).collect();
+        st.own = (0..5).map(|h| OwnEvent { title: "x".into(), start: d.at(h * 60), all_day: None, ..Default::default() }).collect();
         assert_eq!([st.count(d, 3), st.count(d, 9), st.count(d.add(1), 3), st.count(d.add(2), 3)], [3, 6, 1, 0]);
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start, all_day: None };
+        let own = |title: &str, start| OwnEvent { title: title.into(), start, all_day: None, ..Default::default() };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(0), Pill::Next(d.at(15 * 60), "Dentist".into()));
@@ -1900,11 +2025,36 @@ pub mod tests {
         st.now = d.at(23 * 60 + 30);
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
-        st.own = vec![OwnEvent { title: "Birthday".into(), start: d.add(1).at(0), all_day: Some(true) }];
+        st.own = vec![OwnEvent { title: "Birthday".into(), start: d.add(1).at(0), all_day: Some(true), ..Default::default() }];
         assert_eq!(st.next_event(), None);
         // One explicitly timed at midnight does start then.
-        st.own = vec![OwnEvent { title: "Midnight deploy".into(), start: d.add(1).at(0), all_day: Some(false) }];
+        st.own = vec![OwnEvent { title: "Midnight deploy".into(), start: d.add(1).at(0), all_day: Some(false), ..Default::default() }];
         assert_eq!(st.next_event(), Some((d.add(1).at(0), "Midnight deploy")));
+    }
+    #[test]
+    fn an_event_that_comes_back_is_there_each_time() {
+        let mut st = with(vec![]);
+        let d = Date::new(2027, 1, 4); // Monday
+        st.now = d.at(17 * 60 + 30);
+        let gym = OwnEvent { title: "Gym".into(), start: d.add(-700).at(18 * 60), all_day: Some(false), repeat: Some("FREQ=WEEKLY".into()), except: vec![d.add(7)] };
+        st.own = vec![OwnEvent { title: "Dentist".into(), start: d.add(1).at(600), ..Default::default() }, gym];
+        st.find_again();
+        assert_eq!([0, 1, 2, 7, 14, 364].map(|n| st.count(d.add(n), 9)), [1, 1, 0, 0, 1, 1]);
+        let v = st.agenda(d.add(14));
+        assert_eq!((v[0].0, v[0].4), (d.add(14).at(18 * 60), Some(1)), "at the time of that day, with the number in the file");
+        assert_eq!(st.next_event(), Some((d.at(18 * 60), "Gym")));
+        let counts = |st: &mut State| {
+            st.find_again();
+            [0, 1, 14, 21].map(|n| st.count(d.add(n), 9))
+        };
+        let (was, twin) = (st.own[1].clone(), OwnEvent { start: d.at(600), ..st.own[1].clone() });
+        assert!(st.end_series(&was, Some(d.add(14))));
+        assert_eq!(counts(&mut st), [1, 1, 0, 1]);
+        assert!(!st.end_series(&was, None), "it has changed since the menu asked");
+        st.own.push(twin);
+        let now = st.own[1].clone();
+        assert!(st.end_series(&now, None));
+        assert_eq!((counts(&mut st), st.own.len()), ([1, 1, 1, 1], 2), "the others stay");
     }
     #[test]
     fn query_includes_active_ime_preedit() {

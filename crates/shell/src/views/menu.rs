@@ -3,9 +3,11 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
-use smooth_core::i18n::tr;
+use smooth_core::config::{AtRest, Bar, Calendar, Config, CornerAct, DateShows, Detail, Engine};
+use smooth_core::date::minutes;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::jumps;
+use smooth_core::later::When;
 use smooth_core::removal::{self, Remove};
 use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
@@ -95,7 +97,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(None);
                 // Explorer is also the desktop.
                 if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
-                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone(), None)));
+                    // Somebody may have only one of them in mind.
+                    let several = st.files(id).len() > 1;
+                    v.push(bad(g::STOP, tr("End task"), if several { Act::Open(What::Menu(Menu::EndApp(id.clone()))) } else { Act::EndTask(id.clone(), None) }));
                 }
                 // Last, where Windows has it.
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
@@ -105,8 +109,8 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::One(id, window) => {
             let mut v = items(st, ctx, &Menu::App(id.clone()));
             for i in v.iter_mut().flatten() {
-                if let Act::EndTask(_, only) = &mut i.act {
-                    *only = Some(*window);
+                if matches!(i.act, Act::EndTask(..) | Act::Open(What::Menu(Menu::EndApp(_)))) {
+                    i.act = Act::EndTask(id.clone(), Some(*window));
                 }
             }
             if st.windows_on(id, ctx.monitor).len() > 1 {
@@ -164,6 +168,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let lost = says(NOTE, tr("What is not saved in it is lost").into());
             vec![says(QUESTION, ending(st, p)), lost, None, bad(g::STOP, tr("End task"), Act::EndProgram(p.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
+        Menu::EndApp(id) => {
+            let mut v: Vec<_> = st.files(id).into_iter().map(|exe| says(QUESTION, tr("End {}?").replace("{}", &st.app_name(exe)))).collect();
+            v.extend([says(NOTE, tr("What is not saved in it is lost").into()), None, bad(g::STOP, tr("End task"), Act::EndTask(id.clone(), None)), i(g::CLOSE, tr("Cancel"), Act::None)]);
+            v
+        }
         Menu::File(path) => {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
             // The search finds files that are on no list.
@@ -180,9 +189,12 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
             }
+            v.extend([i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))), i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands)))]);
+            if !st.cfg.modes.list.is_empty() {
+                v.push(i(g::LAYERS, tr("Mode"), Act::Open(What::Menu(Menu::Modes))));
+            }
+            v.push(i(g::TASK_VIEW, tr("Workspaces"), Act::Open(What::Workspaces)));
             v.extend([
-                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
-                i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
@@ -207,6 +219,26 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 i(if st.cfg.general.calendar == of { g::CHECK } else { NONE }, super::settings::calendar_name(of), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.general.calendar = of)))
             };
             Calendar::MAIN.map(line).into()
+        }
+        Menu::Workspace(name) => vec![
+            i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())),
+            i(g::EDIT, tr("Rename"), Act::RenameWorkspace(name.clone())),
+            None,
+            bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),
+        ],
+        Menu::ReplaceWorkspace(name) => {
+            vec![
+                says(QUESTION, name.clone()),
+                says(NOTE, tr("There is one with this name already").into()),
+                None,
+                bad(g::TASK_VIEW, tr("Replace"), Act::KeepWindows(name.clone())),
+                i(g::CLOSE, tr("Cancel"), Act::None),
+            ]
+        }
+        Menu::Corner(at) => {
+            let (at, now) = (*at, st.cfg.corners.of(*at));
+            let line = |a| i(if a == now { g::CHECK } else { NONE }, super::settings::corner_act(a), Act::Set(std::rc::Rc::new(move |c: &mut Config| *c.corners.of_mut(at) = a)));
+            CornerAct::ALL.map(line).into()
         }
         Menu::SecondCalendar => {
             let line = |of: Calendar| {
@@ -340,13 +372,59 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             rows
         }
-        Menu::Sender(id, flash) => {
-            let mut v = vec![i(if st.cfg.alerts.muted.contains(id) { g::CHECK } else { g::MUTE }, &tr("Keep {} quiet").replace("{}", &st.app_name(id)), Act::Hush(id.clone(), false))];
+        Menu::Sender(id, flash, note) => {
+            let mut v = vec![];
+            if let Some(n) = note.as_ref().filter(|n| super::note::can_wait(n)) {
+                let line = |w: When| {
+                    let label = match w {
+                        When::Hour => tr("In an hour"),
+                        When::Evening => tr("This evening"),
+                        When::Morning => tr("Tomorrow morning"),
+                    };
+                    i(g::CLOCK, &format!("{label} · {}", st.clock(minutes(w.at(st.now)))), Act::Later(n.clone(), w))
+                };
+                v.extend(When::choices(st.now).into_iter().map(line));
+                v.push(None);
+            }
+            v.push(i(if st.cfg.alerts.muted.contains(id) { g::CHECK } else { g::MUTE }, &tr("Keep {} quiet").replace("{}", &st.app_name(id)), Act::Hush(id.clone(), false)));
             if *flash {
                 v.push(i(g::HIDE, tr("Ignore when it flashes"), Act::Hush(id.clone(), true)));
             }
             v
         }
+        Menu::Modes => {
+            let now = st.cfg.mode().map(|m| &m.name);
+            let line = |to: Option<&String>, label: &str| i(if now == to { g::CHECK } else { NONE }, label, Act::UseMode(to.cloned()));
+            std::iter::once(line(None, tr("Off"))).chain(st.cfg.modes.list.iter().map(|m| line(Some(&m.name), &m.name))).collect()
+        }
+        Menu::Limit(id) => {
+            let now = st.cfg.screen_time.limits.get(id).copied().unwrap_or(0);
+            let line = |minutes: u32| {
+                let to = id.clone();
+                let act = Act::Set(std::rc::Rc::new(move |c| {
+                    // None at all is none, see `ScreenTimeCfg::repair`.
+                    c.screen_time.limits.insert(to.clone(), minutes);
+                }));
+                let label = if minutes == 0 { tr("Off").to_string() } else { smooth_core::i18n::span(i64::from(minutes) * 60) };
+                i(if now == minutes { g::CHECK } else { NONE }, &label, act)
+            };
+            let mut all = vec![0, 30, 60, 120, 240];
+            // Another one can be written into the file.
+            if !all.contains(&now) {
+                all.push(now);
+                all.sort();
+            }
+            let mut v = vec![says(QUESTION, pair(tr("Limit per day"), st.app_name(id))), says(NOTE, tr("You are told once. Nothing is closed").into()), None];
+            v.extend(all.into_iter().map(line));
+            v
+        }
+        Menu::Series(e, day) => vec![
+            says(QUESTION, pair(tr("Delete"), &e.title)),
+            None,
+            bad(g::DELETE, tr("Only this day"), Act::SeriesDelete(e.clone(), Some(*day))),
+            bad(g::DELETE, tr("The whole series"), Act::SeriesDelete(e.clone(), None)),
+            i(g::CLOSE, tr("Cancel"), Act::None),
+        ],
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![
@@ -369,6 +447,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                     if st.reads == Some(true) {
                         v.push(i(g::TEXT, tr("Copy the text in it"), Act::Words(p.clone())));
                     }
+                    v.push(i(g::QR, tr("Read the QR code"), Act::Qr(p.clone())));
                 }
                 _ => {}
             }
@@ -512,6 +591,64 @@ mod tests {
         assert_eq!(ends(Menu::App("a".into())), [100, 200]);
         assert_eq!((ends(Menu::One("a".into(), 10)), ends(Menu::One("a".into(), 11))), (vec![100], vec![200]));
         assert!(ends(Menu::One("a".into(), 13)).is_empty(), "one that is gone takes no other along");
+    }
+    #[test]
+    fn a_login_code_cannot_be_put_off() {
+        use smooth_core::date::Date;
+        let mut st = crate::ui::tests::state();
+        st.now = Date::new(2027, 1, 2).at(10 * 60);
+        let note = |title: &str, body: &str| smooth_platform::notify::Note {
+            id: 7,
+            app: "Mail".into(),
+            aumid: "mail".into(),
+            title: title.into(),
+            body: body.into(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
+        let all = |st: &State, n| {
+            let Some(Act::Open(What::Menu(m))) = crate::views::note::about(st, &n, false) else { panic!("no menu") };
+            items(st, crate::ui::tests::screen(1080.0), &m).into_iter().flatten().filter(|i| matches!(i.act, Act::Later(..))).map(|i| i.label).collect::<Vec<_>>()
+        };
+        assert_eq!(all(&st, note("Anna", "Dinner?")), ["In an hour · 11:00", "This evening · 19:00", "Tomorrow morning · 9:00"]);
+        assert!(all(&st, note("Bank", "Your code is 482913")).is_empty());
+        assert!(all(&st, note("", "")).is_empty());
+        st.now += 9 * 3600;
+        assert_eq!(all(&st, note("Anna", "Dinner?")).len(), 2);
+    }
+    #[test]
+    fn a_limit_of_ones_own_is_among_the_others() {
+        let mut st = crate::ui::tests::state();
+        let chosen = |st: &State| {
+            let all: Vec<_> = items(st, crate::ui::tests::screen(1080.0), &Menu::Limit("a".into())).into_iter().flatten().filter(|i| matches!(i.act, Act::Set(_))).collect();
+            (all.len(), all.iter().find(|i| i.glyph == g::CHECK).map(|i| i.label.clone()))
+        };
+        assert_eq!(chosen(&st), (5, Some("Off".into())));
+        st.cfg.screen_time.limits.insert("a".into(), 60);
+        assert_eq!(chosen(&st), (5, Some("1h 0m".into())));
+        st.cfg.screen_time.limits.insert("a".into(), 45);
+        assert_eq!(chosen(&st), (6, Some("45m".into())));
+    }
+    #[test]
+    fn several_programs_under_one_icon_are_named_before_they_end() {
+        let mut st = crate::ui::tests::state();
+        for (hwnd, pid, exe) in [(10, 100, r"C:\Chat\Chat.exe"), (11, 101, r"c:\chat\chat.exe"), (12, 200, r"C:\Orca\Orca.exe")] {
+            st.wins.push(smooth_platform::wins::Win { hwnd, title: "x".into(), aumid: "a".into(), exe: exe.into(), pid, minimized: false, monitor: 1 });
+            st.owner.insert(hwnd, "a".into());
+        }
+        let all = |st: &State, m| items(st, crate::ui::tests::screen(1080.0), &m).into_iter().flatten().map(|i| (i.label, i.act)).collect::<Vec<_>>();
+        let end = |st: &State, m| all(st, m).into_iter().find(|i| i.0 == "End task").map(|i| i.1).expect("a way to end it");
+        assert!(matches!(end(&st, Menu::App("a".into())), Act::Open(What::Menu(Menu::EndApp(id))) if id == "a"));
+        let asked = all(&st, Menu::EndApp("a".into()));
+        assert_eq!(asked[..2].iter().map(|i| i.0.as_str()).collect::<Vec<_>>(), ["End Chat?", "End Orca?"]);
+        assert!(matches!(end(&st, Menu::EndApp("a".into())), Act::EndTask(_, None)));
+        assert!(matches!(end(&st, Menu::One("a".into(), 12)), Act::EndTask(_, Some(12))), "the icon of one window means that window");
+        st.owner.insert(12, "b".into());
+        assert!(matches!(end(&st, Menu::App("a".into())), Act::EndTask(_, None)), "one program in two windows needs no question");
     }
     #[test]
     fn the_typeface_in_use_comes_first_and_only_once() {

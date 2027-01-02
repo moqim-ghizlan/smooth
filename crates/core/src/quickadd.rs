@@ -7,8 +7,44 @@ use crate::i18n::{locales, plural, without_accents, words, Locale, Words};
 pub struct Entry {
     pub title: String,
     pub day: Date,
+    /// The text named that day. Otherwise it is the one of the page.
+    pub dated: bool,
     /// Minutes after midnight. `None` means a thing to do, not an appointment.
     pub minutes: Option<i64>,
+    /// How it comes back; `day` is then the first one.
+    pub repeat: Option<Every>,
+}
+/// How often something comes back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Every {
+    Day,
+    Week,
+    Month,
+    Year,
+}
+impl Every {
+    /// As in a calendar file. Which day of the week or the month is meant says the first one.
+    pub fn rule(self) -> &'static str {
+        match self {
+            Every::Day => "FREQ=DAILY",
+            Every::Week => "FREQ=WEEKLY",
+            Every::Month => "FREQ=MONTHLY",
+            Every::Year => "FREQ=YEARLY",
+        }
+    }
+}
+impl Entry {
+    /// What comes back begins with the first time that is still to come: "every Monday 6pm" today, unless it is later than that.
+    fn from(mut self, now: i64) -> Entry {
+        let Some(every) = self.repeat else { return self };
+        let start = self.day.at(self.minutes.unwrap_or(0));
+        let lo = if self.minutes.is_some() { now } else { Date::of(now).at(0) };
+        // A February 29 can be eight years ahead.
+        if let Some(first) = crate::ics::dates(every.rule(), start, lo, lo.max(start) + 3000 * crate::date::DAY).first() {
+            self.day = Date::of(*first);
+        }
+        self
+    }
 }
 
 type Say<'a> = &'a [&'static Words];
@@ -390,7 +426,8 @@ fn date_at(say: Say, low: &[String], at: usize, today: Date, sure: bool) -> Opti
         let joins = |w: &&'static Words| ends_with(&[*w], |w| &w.joiners, &low[..at]) > 0 && (w.month_first || !month_first);
         ends_with(say, |w| &w.date_joiners, &low[..at]) > 0 || say.iter().any(joins)
     };
-    let meant = sure || y.is_some() || at == 0 || end == low.len() || time_behind() || joined() || time_before();
+    let back_behind = || every_at(say, low, end, today).is_some();
+    let meant = sure || y.is_some() || at == 0 || end == low.len() || time_behind() || joined() || time_before() || back_behind();
     meant.then_some((day, end - at))
 }
 /// How many words from `at` on are the name of the weekday that `day` is.
@@ -425,6 +462,42 @@ fn day_at(say: Say, low: &[String], at: usize, today: Date) -> Option<(Option<Da
     });
     let date = date_at(say, low, at, today, false).map(|(d, n)| (d, n, true));
     near.chain(named).chain(date).max_by_key(|d| d.1)
+}
+
+/// How often something comes back, when that is said from this word on, with the day if one is named, and how many words it takes.
+/// "Every" in front of anything else is a word like all the others: "Every Breath You Take".
+fn every_at(say: Say, low: &[String], at: usize, today: Date) -> Option<(Every, Option<Date>, usize)> {
+    let whole: [(Of, Every); 4] = [(|w| &w.daily, Every::Day), (|w| &w.weekly, Every::Week), (|w| &w.monthly, Every::Month), (|w| &w.yearly, Every::Year)];
+    if let Some((every, n)) = whole.into_iter().filter_map(|(of, every)| Some((every, phrase(say, of, low, at)?))).max_by_key(|e| e.1) {
+        // "Chaque mois le 5", "every month on the 5th". A number on its own could be an amount.
+        let day = || {
+            let day = at + n + joiner(say, low, at + n)?;
+            Some((day_of_month(say, low.get(day)?, today)?, day + 1 - at))
+        };
+        return match day().filter(|_| every == Every::Month) {
+            Some((day, n)) => Some((every, Some(day), n)),
+            None => Some((every, None, n)),
+        };
+    }
+    let n = phrase(say, |w| &w.every, low, at).unwrap_or(0);
+    let plural: [Of; 7] = [|w| &w.every_days[0], |w| &w.every_days[1], |w| &w.every_days[2], |w| &w.every_days[3], |w| &w.every_days[4], |w| &w.every_days[5], |w| &w.every_days[6]];
+    let one: [Of; 7] = [|w| &w.days[0], |w| &w.days[1], |w| &w.days[2], |w| &w.days[3], |w| &w.days[4], |w| &w.days[5], |w| &w.days[6]];
+    let names = plural.into_iter().enumerate().chain(one.into_iter().enumerate().filter(|_| n > 0));
+    let (weekday, len) = names.filter_map(|(wd, of)| Some((wd, phrase(say, of, low, at + n)?))).max_by_key(|d| d.1)?;
+    // Today counts here, which it does not for a single one.
+    let ahead = (weekday as i64 - today.weekday() as i64).rem_euclid(7);
+    Some((Every::Week, Some(today.add(ahead)), n + len))
+}
+/// How many words stand in front of the number of a day: "le", "on the". Not those that stand in front of an hour.
+fn joiner(say: Say, low: &[String], at: usize) -> Option<usize> {
+    let n = say.iter().flat_map(|w| &w.joiners).filter(|j| !has(say, |w| &w.at, j)).any(|j| low.get(at).is_some_and(|w| w == j)) as usize;
+    let n = n + low.get(at + n).is_some_and(|w| w == "the") as usize;
+    (n > 0).then_some(n)
+}
+/// The next day with this number.
+fn day_of_month(say: Say, word: &str, today: Date) -> Option<Date> {
+    let (d, _) = day_number(say, word)?;
+    (0..12).map(|n| Date { d: 1, ..today }.add_months(n)).filter_map(|m| valid(m.y, m.m, d)).find(|x| *x >= today)
 }
 
 /// Puts spaces behind a day and a time that some languages write together with the rest: `明日の15時に歯医者`, `明天下午3点看牙医`.
@@ -467,10 +540,32 @@ fn apart(w: &'static Words, part: &str) -> String {
 }
 
 /// `page` is the day that is meant when the text names none.
-pub fn parse(text: &str, today: Date, page: Date) -> Option<Entry> {
-    read(&words(), text, today, page)
+pub fn parse(text: &str, now: i64, page: Date) -> Option<Entry> {
+    read(&words(), text, Date::of(now), page).map(|e| e.from(now))
+}
+/// What somebody wants to note down where one usually searches: only with a day or a time in it. Nobody types such a long one.
+pub fn noted(text: &str, now: i64) -> Option<Entry> {
+    note(&words(), text, Date::of(now)).map(|e| e.from(now))
+}
+fn note(say: Say, text: &str, today: Date) -> Option<Entry> {
+    if text.chars().nth(200).is_some() {
+        return None;
+    }
+    read(say, text, today, today).filter(|e| e.dated || e.minutes.is_some() || e.repeat.is_some())
 }
 fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
+    let e = read_as(say, text, today, page, true)?;
+    // "Every Monday and Thursday", "every Monday until June 5": what would come back is not what was meant. So nothing does, and
+    // the title shows that it was not understood.
+    let low: Vec<String> = e.title.split_whitespace().map(|t| bare(&narrow(t)).to_lowercase()).collect();
+    let more = |i: usize| day_at(say, &low, i, today).is_some() || every_at(say, &low, i, today).is_some();
+    if e.repeat.is_some() && (0..low.len()).any(more) {
+        return read_as(say, text, today, page, false);
+    }
+    Some(e)
+}
+/// `back`: whether something may come back.
+fn read_as(say: Say, text: &str, today: Date, page: Date, back: bool) -> Option<Entry> {
     let mut text = text.to_string();
     // Somebody may write Chinese and Japanese. What the words of one do not take apart is left for the other.
     let close: Vec<_> = say.iter().filter(|w| w.no_spaces).collect();
@@ -487,6 +582,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     let low: Vec<String> = toks.iter().map(|t| bare(&narrow(t)).to_lowercase().replace('\u{307}', "")).collect();
     let mut day = None;
     let mut minutes = None;
+    let mut repeat = None;
     // The places of the words that make the title.
     let mut words: Vec<usize> = Vec::new();
     let drop_joiner = |words: &mut Vec<usize>, date: bool| {
@@ -500,6 +596,25 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     let mut i = 0;
     while i < toks.len() {
         let beside_day = std::mem::take(&mut after_day);
+        if back && repeat.is_none() {
+            if let Some((every, d, n)) = every_at(say, &low, i, today).filter(|e| e.1.is_none() || day.is_none()) {
+                repeat = Some(every);
+                day = day.or(d);
+                // "Le 5 de chaque mois", "on the 5th of every month".
+                if let Some((number, before)) = words.split_last().filter(|_| every == Every::Month && day.is_none()) {
+                    let before: Vec<String> = before.iter().map(|i| low[*i].clone()).collect();
+                    let from = (before.len().saturating_sub(2)..before.len()).find(|at| joiner(say, &before, *at) == Some(before.len() - at));
+                    if let Some((from, d)) = from.zip(day_of_month(say, &low[*number], today)) {
+                        day = Some(d);
+                        words.truncate(from);
+                    }
+                }
+                after_day = true;
+                drop_joiner(&mut words, false);
+                i += n;
+                continue;
+            }
+        }
         if minutes.is_none() {
             if let Some((m, n, dotted)) = time_at(say, &low, i) {
                 if dotted && !beside_day && ends_with(say, |w| &w.at, &low[..i]) == 0 {
@@ -541,7 +656,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         i += 1;
     }
     let title = words.iter().map(|i| toks[*i]).collect::<Vec<_>>().join(" ").trim_matches([',', '،', ' ']).to_string();
-    (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), minutes })
+    (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), dated: day.is_some(), minutes, repeat })
 }
 
 /// What a sum with days comes to.
@@ -1404,6 +1519,82 @@ mod tests {
         assert_eq!(p("Lunch tomorrow"), Some(("Lunch".into(), t.add(1))));
         // Only the first day counts, also when it is today.
         assert_eq!(p("Today read the Monday report"), Some(("read the Monday report".into(), t)));
+    }
+    #[test]
+    fn only_what_names_a_day_or_a_time_is_noted() {
+        let t = Date::new(2027, 1, 2); // Saturday
+        let p = |s: &str| note(&say(&["en", "fr", "de"]), s, t).map(|e| (e.title, e.day.days() - t.days(), e.minutes, e.dated));
+        for (text, title, ahead, minutes, dated) in [
+            ("Dentist tomorrow 3pm", "Dentist", 1, Some(900), true),
+            ("Dentiste demain 15h", "Dentiste", 1, Some(900), true),
+            ("Courses demain", "Courses", 1, None, true),
+            ("Lunch today", "Lunch", 0, None, true),
+            ("Réunion 15h", "Réunion", 0, Some(900), false),
+            ("Friday the 13th", "the 13th", 6, None, true),
+        ] {
+            assert_eq!(p(text), Some((title.into(), ahead, minutes, dated)), "{text}");
+        }
+        for text in [
+            "Photoshop",
+            "demain",
+            "15h",
+            "Café 12.50",
+            "31 février dentiste",
+            "la mer",
+            "the sun",
+            "Left 4 Dead 2",
+            "7-Zip",
+            "Office 365",
+            "Forza Horizon 5",
+            "Fallout 4",
+            "Le Mans 24h",
+            "Sunday",
+            "Mars",
+            "March of Empires",
+            "Monday.com",
+            "how tall is the eiffel tower",
+        ] {
+            assert_eq!(p(text), None, "{text}");
+        }
+        assert_eq!(p(&"Dentist tomorrow 3pm ".repeat(500)), None);
+    }
+    #[test]
+    fn what_comes_back() {
+        use Every::*;
+        let t = Date::new(2027, 1, 4); // Monday
+        let p = |s: &str, hour: i64| read(&say(&["en", "fr"]), s, t, t).map(|e| e.from(t.at(hour * 60))).map(|e| (e.title, e.day.key(), e.minutes, e.repeat));
+        for (text, hour, title, day, minutes, repeat) in [
+            ("Sport chaque lundi 18h", 10, "Sport", "2027-01-04", Some(1080), Some(Week)),
+            ("Sport chaque lundi 18h", 20, "Sport", "2027-01-11", Some(1080), Some(Week)),
+            ("Sport tous les lundis 18h", 10, "Sport", "2027-01-04", Some(1080), Some(Week)),
+            ("Sport chaque semaine mardi à 18h", 10, "Sport", "2027-01-05", Some(1080), Some(Week)),
+            ("Sport lundi 18h", 10, "Sport", "2027-01-11", Some(1080), None),
+            ("Poubelles tous les mardis", 10, "Poubelles", "2027-01-05", None, Some(Week)),
+            ("Gym every monday 6pm", 10, "Gym", "2027-01-04", Some(1080), Some(Week)),
+            ("Gym every monday at 6", 10, "Gym", "2027-01-04", Some(1080), Some(Week)),
+            ("Gym on mondays", 20, "Gym", "2027-01-04", None, Some(Week)),
+            ("Mondays gym 6pm", 10, "gym", "2027-01-04", Some(1080), Some(Week)),
+            ("Médicament tous les jours 8h", 10, "Médicament", "2027-01-05", Some(480), Some(Day)),
+            ("Loyer chaque mois le 5", 10, "Loyer", "2027-01-05", None, Some(Month)),
+            ("Loyer le 3 de chaque mois", 10, "Loyer", "2027-02-03", None, Some(Month)),
+            ("Rent on the 5th of every month", 10, "Rent", "2027-01-05", None, Some(Month)),
+            ("Rent every month on the 31st 9am", 10, "Rent", "2027-01-31", Some(540), Some(Month)),
+            ("Loyer chaque mois 500 euros", 10, "Loyer 500 euros", "2027-01-04", None, Some(Month)),
+            ("Anniversaire Léa 12 mai chaque année", 10, "Anniversaire Léa", "2027-05-12", None, Some(Year)),
+            ("Birthday Feb 29 every year", 10, "Birthday", "2028-02-29", None, Some(Year)),
+            // What is not understood stays to be seen, and nothing comes back that nobody asked for.
+            ("Every Breath You Take vendredi 20h", 10, "Every Breath You Take", "2027-01-08", Some(1200), None),
+            ("Chaque chose en son temps", 10, "Chaque chose en son temps", "2027-01-04", None, None),
+            ("Sport toutes les 2 semaines lundi 18h", 10, "Sport toutes les 2 semaines", "2027-01-11", Some(1080), None),
+            ("Gym every other monday 6pm", 10, "Gym every other", "2027-01-11", Some(1080), None),
+            ("Gym every monday and thursday 6pm", 10, "Gym every and thursday", "2027-01-11", Some(1080), None),
+            ("Sport chaque mardi jusqu'au 5 juin", 10, "Sport chaque jusqu'au 5 juin", "2027-01-05", None, None),
+            ("Write the weekly report", 10, "Write the weekly report", "2027-01-04", None, None),
+        ] {
+            assert_eq!(p(text, hour), Some((title.into(), day.into(), minutes, repeat)), "{text}");
+        }
+        assert_eq!(p("tous les jours 8h", 10), None);
+        assert!(note(&say(&["en", "fr"]), "Médicament tous les jours", t).is_some() && note(&say(&["en", "fr"]), "Every Breath You Take", t).is_none());
     }
     #[test]
     fn sums_with_days() {

@@ -6,7 +6,8 @@
 //! The number goes in front, or where a form has `{}`; a form without it beside others that have it says the number itself.
 //!
 //! The `@add_` lines are what somebody writes in that language when they add an appointment or a timer: words or phrases with
-//! commas between them. They are understood next to the English ones.
+//! commas between them. They are understood next to the English ones. Those that say how often something comes back (`@add_every`,
+//! `@add_every_days`, `@add_daily`, `@add_weekly`, `@add_monthly`, `@add_yearly`) may be missing like all the others: then it is not understood.
 //!
 //! `build.rs` packs the files. A language that is not in use costs a few kilobytes of the program and no memory.
 use std::collections::HashMap;
@@ -163,6 +164,15 @@ pub struct Words {
     pub more: Phrases,
     /// Those of the words for today that mean its evening.
     pub tonight: Phrases,
+    /// In front of a day they make it come back every week: "every monday".
+    pub every: Phrases,
+    /// Names of days that say so by themselves, from Monday on: "mondays".
+    pub every_days: Vec<Phrases>,
+    /// "Every day", "every week" and so on.
+    pub daily: Phrases,
+    pub weekly: Phrases,
+    pub monthly: Phrases,
+    pub yearly: Phrases,
 }
 impl Words {
     fn set(&mut self, name: &str, value: &'static str) {
@@ -196,6 +206,12 @@ impl Words {
             "half" => &mut self.half,
             "more" => &mut self.more,
             "tonight" => &mut self.tonight,
+            "every" => &mut self.every,
+            "every_days" => return self.every_days = value.split('|').map(list).collect(),
+            "daily" => &mut self.daily,
+            "weekly" => &mut self.weekly,
+            "monthly" => &mut self.monthly,
+            "yearly" => &mut self.yearly,
             _ => return,
         };
         *to = list(value);
@@ -316,6 +332,7 @@ impl Head {
             }
         }
         c.words.months.resize(12, vec![]);
+        c.words.every_days.resize(7, vec![]);
         for (i, name) in c.months.iter().enumerate().chain(c.months_nominative.iter().enumerate()) {
             let month = Month::new(name, false);
             if let Some(all) = c.words.months.get_mut(i).filter(|m| !m.iter().any(|m| m.name == month.name)) {

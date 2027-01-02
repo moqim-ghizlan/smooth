@@ -260,18 +260,39 @@ pub struct Todo {
     pub day: Date,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
     /// `None` for legacy entries saved before this field existed (midnight meant all-day).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub all_day: Option<bool>,
+    /// How it comes back, written as in a calendar: `FREQ=WEEKLY`. `None`: it takes place once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<String>,
+    /// The days on which it does not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub except: Vec<Date>,
 }
 impl OwnEvent {
+    /// Not so with a rule nobody can read: then it is an event like any other, and nothing that disappears.
+    pub fn comes_back(&self) -> bool {
+        self.repeat.as_deref().is_some_and(crate::ics::repeats)
+    }
     pub fn is_all_day(&self) -> bool {
         self.all_day.unwrap_or_else(|| crate::date::minutes(self.start) == 0)
     }
+}
+
+/// When the events that come back take place between two moments, and the number of each, in order.
+pub fn again(own: &[OwnEvent], lo: i64, hi: i64) -> Vec<(i64, usize)> {
+    let mut all = vec![];
+    for (i, e) in own.iter().enumerate().filter(|(_, e)| e.comes_back()) {
+        let times = crate::ics::dates(e.repeat.as_deref().unwrap_or_default(), e.start, lo, hi);
+        all.extend(times.into_iter().filter(|t| !e.except.contains(&Date::of(*t))).map(|t| (t, i)));
+    }
+    all.sort();
+    all
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -285,6 +306,10 @@ impl ScreenTime {
         *self.days.entry(day.key()).or_default().entry(app.to_string()).or_default() += secs;
         let oldest = day.add(-60).key();
         self.days.retain(|k, _| *k >= oldest);
+    }
+    /// The time of one app.
+    pub fn of(&self, day: Date, app: &str) -> i64 {
+        self.days.get(&day.key()).and_then(|d| d.get(app)).copied().unwrap_or(0)
     }
     pub fn total(&self, day: Date) -> i64 {
         self.days.get(&day.key()).map_or(0, |d| d.values().sum())
@@ -305,6 +330,32 @@ impl ScreenTime {
     }
 }
 
+/// Whether that many minutes a day were up just now. As the time of a day only grows, and is kept, this is so once.
+pub fn passed(before: i64, after: i64, minutes: u32) -> bool {
+    let limit = i64::from(minutes) * 60;
+    limit > 0 && before < limit && after >= limit
+}
+/// Apps whose time was up when nobody could be told.
+#[derive(Debug, Default)]
+pub struct Over(Vec<(Date, String, u32)>);
+impl Over {
+    pub fn add(&mut self, day: Date, app: &str, minutes: u32) {
+        // After a long silence the last two are enough; all of them are in the panel.
+        const MOST: usize = 2;
+        self.0.retain(|o| o.1 != app);
+        self.0.push((day, app.into(), minutes));
+        self.0.drain(..self.0.len().saturating_sub(MOST));
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// The next one to tell about. What is of another day or has another limit by now is no news.
+    pub fn next(&mut self, today: Date, limits: &BTreeMap<String, u32>) -> Option<(String, u32)> {
+        self.0.retain(|(day, app, m)| *day == today && limits.get(app) == Some(m));
+        (!self.0.is_empty()).then(|| self.0.remove(0)).map(|(_, app, m)| (app, m))
+    }
+}
+
 /// What Claude Code told, by account; the usual one has no name and comes first.
 pub fn claude_files(dir: &Path) -> Vec<(String, std::path::PathBuf)> {
     let account = |p: &Path| Some(p.file_name()?.to_str()?.strip_prefix("claude")?.strip_suffix(".json")?.to_string()).filter(|n| n.is_empty() || n.len() > 1 && n.starts_with('-'));
@@ -316,7 +367,7 @@ pub fn claude_files(dir: &Path) -> Vec<(String, std::path::PathBuf)> {
 
 /// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
 pub fn forget(dir: &Path) {
-    for f in ["crash.txt", "update.json", "timer.json"].map(|f| dir.join(f)).into_iter().chain(claude_files(dir).into_iter().map(|f| f.1)) {
+    for f in ["crash.txt", "update.json", "timer.json", "later.json"].map(|f| dir.join(f)).into_iter().chain(claude_files(dir).into_iter().map(|f| f.1)) {
         let _ = std::fs::remove_file(f);
     }
     let _ = std::fs::remove_dir_all(dir.join("calendars"));
@@ -370,10 +421,44 @@ mod tests {
         assert_eq!(KeptTimer { total: 0, ..t }.now(1002), Some(92_000), "a stopwatch has gone on");
     }
     #[test]
+    fn a_limit_is_passed_once() {
+        for (before, after, minutes, is) in
+            [(3540, 3599, 60, false), (3540, 3600, 60, true), (3599, 3899, 60, true), (3600, 3660, 60, false), (4800, 4860, 60, false), (0, 60, 1, true), (0, 300, 0, false), (7140, 7200, 120, true)]
+        {
+            assert_eq!(passed(before, after, minutes), is, "{before} {after} {minutes}");
+        }
+        let (day, mut s, mut times) = (Date::new(2027, 1, 2), ScreenTime::default(), 0);
+        for n in 0..600 {
+            let before = s.of(day, "a");
+            s.add(day, "a", 1 + n * 37 % 300);
+            s.add(day, "b", 300);
+            times += passed(before, s.of(day, "a"), 60) as i32;
+        }
+        assert_eq!((times, s.of(day.add(1), "a"), s.of(day, "c")), (1, 0, 0));
+    }
+    #[test]
+    fn what_was_passed_in_silence_is_told_while_it_is_news() {
+        let day = Date::new(2027, 1, 2);
+        let limits = |all: &[(&str, u32)]| all.iter().map(|(a, m)| (a.to_string(), *m)).collect::<BTreeMap<_, _>>();
+        let all = limits(&[("a", 60), ("b", 30), ("c", 30)]);
+        let over = || {
+            let mut o = Over::default();
+            for (app, m) in &all {
+                o.add(day, app, *m);
+            }
+            o
+        };
+        let mut o = over();
+        assert_eq!([o.next(day, &all), o.next(day, &all), o.next(day, &all)], [Some(("b".into(), 30)), Some(("c".into(), 30)), None]);
+        assert!(over().next(day.add(1), &all).is_none(), "that was yesterday");
+        assert_eq!(over().next(day, &limits(&[("b", 60), ("c", 30)])).unwrap().0, "c");
+        assert!(over().next(day, &limits(&[])).is_none());
+    }
+    #[test]
     fn forgets_only_what_is_not_the_users() {
         let dir = std::env::temp_dir().join(format!("smooth-forget-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("calendars")).unwrap();
-        for f in ["claude.json", "claude-work.json", "crash.txt", "update.json", "calendars/a.ics", "config.toml", "todos.json"] {
+        for f in ["claude.json", "claude-work.json", "crash.txt", "update.json", "later.json", "calendars/a.ics", "config.toml", "todos.json"] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
         forget(&dir);
@@ -585,9 +670,22 @@ mod tests {
         assert!(legacy_midnight.is_all_day());
         assert!(!legacy_timed.is_all_day());
 
-        let explicit_midnight = OwnEvent { title: "Deploy".into(), start: d.at(0), all_day: Some(false) };
-        let explicit_all_day = OwnEvent { title: "Trip".into(), start: d.at(0), all_day: Some(true) };
+        let explicit_midnight = OwnEvent { title: "Deploy".into(), start: d.at(0), all_day: Some(false), ..Default::default() };
+        let explicit_all_day = OwnEvent { title: "Trip".into(), start: d.at(0), all_day: Some(true), ..Default::default() };
         assert!(!explicit_midnight.is_all_day());
         assert!(explicit_all_day.is_all_day());
+    }
+    #[test]
+    fn an_event_that_comes_back_is_kept_as_one() {
+        let d = Date::new(2027, 1, 4);
+        let plain = format!(r#"{{"title":"Call","start":{},"all_day":false}}"#, d.at(540));
+        let once: OwnEvent = serde_json::from_str(&plain).unwrap();
+        assert_eq!(serde_json::to_string(&once).unwrap(), plain, "nothing new in the file of those who do not use it");
+        let gym = OwnEvent { title: "Gym".into(), start: d.at(1080), all_day: Some(false), repeat: Some("FREQ=WEEKLY".into()), except: vec![d.add(7), d.add(21)] };
+        assert_eq!(serde_json::from_str::<OwnEvent>(&serde_json::to_string(&gym).unwrap()).unwrap(), gym);
+        let odd = OwnEvent { repeat: Some("whenever".into()), ..gym.clone() };
+        assert!(gym.comes_back() && !once.comes_back() && !odd.comes_back());
+        let all = again(&[once, odd, gym], d.at(0), d.add(36).at(0));
+        assert_eq!(all, [0, 14, 28, 35].map(|n| (d.add(n).at(1080), 2)));
     }
 }

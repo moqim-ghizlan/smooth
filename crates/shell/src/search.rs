@@ -1,9 +1,10 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
+use smooth_core::date::{minutes, Date};
 use smooth_core::i18n::{pair, tr};
 use smooth_core::removal::Remove;
-use smooth_core::{calc, quickadd, search};
+use smooth_core::{bookmarks, calc, quickadd, search};
 use smooth_platform::apps::App;
 
 /// Pages of Windows settings and tools people look for: the name, what they might type instead, separated by commas, and
@@ -134,6 +135,47 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     h
 }
 
+/// Offers to note down what was typed. With a time it is hardly ever the name of a program. With only a day it can be one,
+/// or a film, so that comes below all that was found.
+fn jot(st: &State, q: &str, e: quickadd::Entry) -> Hit {
+    let (todo, event) = (tr("Add a to-do"), tr("Add to the calendar"));
+    let event_only = e.minutes.is_some() || e.repeat.is_some();
+    let (glyph, kind) = if event_only { (g::CALENDAR, event) } else { (g::TODO, todo) };
+    let score = if e.minutes.is_some() { 900 } else { 50 };
+    let mut h = hit(&e.title, &st.first_time(&e), IconRef::Glyph(glyph), kind, Act::Jot(q.into(), true), score);
+    if !event_only {
+        h.more = vec![(g::CALENDAR, event, Act::Jot(q.into(), false))];
+    }
+    h
+}
+/// What is planned under that name from now on, the next ones first.
+fn planned(st: &State, q: &str) -> Vec<Hit> {
+    const MOST: usize = 5;
+    if q.chars().count() < 3 {
+        return vec![];
+    }
+    let today = st.today();
+    let events = st.events.iter().filter(|e| e.end.max(e.start + 1) > st.now).map(|e| (e.start, e.all_day, e.title.as_str()));
+    let own = st.own_times().map(|(start, _, e)| (start, e.is_all_day(), e.title.as_str())).filter(|e| if e.1 { Date::of(e.0) >= today } else { e.0 >= st.now });
+    let todos = st.todos.iter().filter(|t| !t.done && st.cfg.home.todo).map(|t| (t.day.max(today).at(0), None, t.text.as_str()));
+    let all = events.chain(own).map(|(start, all_day, title)| (start, Some(all_day), title)).chain(todos);
+    // Exactly, and more than letters here and there, as with the titles of windows.
+    let mut all: Vec<_> = all.filter_map(|(start, all_day, title)| Some((start, all_day, title, search::score_exact(q, title).filter(|s| *s > 100)?))).collect();
+    all.sort_by_key(|e| e.0);
+    // A meeting of every day is found once.
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|e| seen.insert((e.1.is_some(), e.2)));
+    all.truncate(MOST);
+    let show = |(start, all_day, title, score): (i64, Option<bool>, &str, i32)| {
+        // What began before today goes on today.
+        let day = Date::of(start).max(today);
+        let (glyph, kind, act) = if all_day.is_some() { (g::CALENDAR, tr("Calendar"), Act::ShowDay(day)) } else { (g::TODO, tr("To do"), Act::ShowTab(Tab::Todo)) };
+        let time = (all_day == Some(false) && Date::of(start) == day).then(|| minutes(start));
+        hit(title, &st.when(day, time), IconRef::Glyph(glyph), kind, act, score - 60)
+    };
+    all.into_iter().map(show).collect()
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
@@ -143,7 +185,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let mut v = vec![];
     let comma = smooth_platform::util::decimal_comma();
     // `2027-02-01 - 2026-12-24` would also be a calculation.
-    let days = quickadd::sum(q, smooth_core::date::Date::of(st.now));
+    let days = quickadd::sum(q, st.today());
     if let Some(sum) = days {
         let (title, sub, copy) = match sum {
             quickadd::Sum::Day(d) => (smooth_core::i18n::capital(&st.long_date(d)), d.key(), d.key()),
@@ -155,7 +197,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
     }
     let words: Vec<&str> = q.split_whitespace().collect();
-    if let Some(s) = quickadd::timer(q) {
+    let (sum, timer, url) = (!v.is_empty(), quickadd::timer(q), search::as_url(q));
+    if !sum && timer.is_none() && url.is_none() {
+        v.extend(quickadd::noted(q, st.now).map(|e| jot(st, q, e)));
+    }
+    if let Some(s) = timer {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
     }
     if let Some((name, url)) = search::shortcut(q) {
@@ -174,7 +220,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 18] = [
+    let commands: [(&'static str, char, Act); 19] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -193,6 +239,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Show desktop", g::HIDE, Act::ShowDesktop),
         ("Calendar", g::CALENDAR, Act::Open(What::Calendar)),
         ("Weather", g::SUN, Act::Open(What::Weather)),
+        ("Workspaces", g::TASK_VIEW, Act::Open(What::Workspaces)),
     ];
     for (name, glyph, act) in commands {
         if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
@@ -202,6 +249,18 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let found = |name: &str| if matches!(act, Act::Session(_)) { search::score_exact(q, name) } else { score(name) };
         if let Some(s) = found(tr(name)).max(found(name)) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+        }
+    }
+    for m in &st.cfg.modes.list {
+        // By its name, or to see all of them.
+        if let Some(s) = score(&m.name).max(score(tr("Mode"))) {
+            let on = st.cfg.mode() == Some(m);
+            v.push(hit(&pair(tr("Mode"), &m.name), if on { tr("On") } else { smooth_core::APP }, IconRef::Glyph(g::LAYERS), tr("Command"), Act::UseMode((!on).then(|| m.name.clone())), s - 30));
+        }
+    }
+    for w in st.workspaces.iter() {
+        if let Some(s) = score(&w.name) {
+            v.push(hit(&w.name, tr("Put the windows back"), IconRef::Glyph(g::TASK_VIEW), tr("Command"), Act::PutBack(w.name.clone()), s - 30));
         }
     }
     // "Windows recovery" is the page "Recovery", while "Windows Update" has it in its name.
@@ -231,9 +290,21 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             }
         }
     }
-    if let Some(u) = search::as_url(q) {
+    if st.cfg.search.bookmarks {
+        let mut found = bookmarks::find(&st.bookmarks, q);
+        if let Some(other) = other.as_deref().filter(|_| found.is_empty()) {
+            found = bookmarks::find(&st.bookmarks, other);
+        }
+        v.extend(found.into_iter().map(|(score, b)| {
+            let mut h = hit(&b.name, b.site(), IconRef::Glyph(g::GLOBE), tr("Bookmark"), Act::Url(b.url.clone()), score);
+            h.more = vec![(g::COPY, tr("Copy the address"), Act::Copy(b.url.clone()))];
+            h
+        }));
+    }
+    if let Some(u) = url {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
+    v.extend(planned(st, q));
     let (name, url) = st.cfg.search.web(q);
     v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40));
     sort(&mut v);
@@ -285,6 +356,112 @@ mod tests {
         assert_eq!(first("shut"), "Shut down");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+    }
+    fn planning() -> State {
+        let mut st = state();
+        st.now = Date::new(2027, 1, 2).at(12 * 60);
+        st
+    }
+    fn first(st: &State, q: &str) -> Hit {
+        results(st, q).remove(0)
+    }
+    #[test]
+    fn an_appointment_can_be_typed_in_start() {
+        let st = planning();
+        let h = first(&st, "Dentist tomorrow 3pm");
+        assert_eq!((h.title.as_str(), h.sub.as_str(), h.kind), ("Dentist", "Sunday, January 3 · 15:00", "Add to the calendar"));
+        assert!(matches!(&h.act, Act::Jot(t, true) if t == "Dentist tomorrow 3pm") && habit(&h).is_none());
+        assert_eq!(first(&st, "Dentist 9:00").sub, "Today · 9:00", "also when that is over");
+        assert!(first(&st, "Dentist March 5 2028 3pm").sub.contains("2028"));
+        let h = first(&st, "Gym every monday 6pm");
+        assert_eq!((h.sub.as_str(), h.kind), ("Every week · Monday, January 4 · 18:00", "Add to the calendar"));
+        let h = first(&st, "Bins every tuesday");
+        assert!(h.kind == "Add to the calendar" && h.more.is_empty(), "a thing to do does not come back");
+        // Nothing but the web looks like it.
+        let h = first(&st, "Groceries tomorrow");
+        assert!(h.kind == "Add a to-do" && matches!(&h.more[..], [(_, _, Act::Jot(_, false))]));
+    }
+    #[test]
+    fn noting_down_is_in_nobodys_way() {
+        let mut st = planning();
+        for name in ["Sunday", "Friday the 13th", "Left 4 Dead 2", "7-Zip", "Forza Horizon 5", "Le Mans 24h", "Office 365"] {
+            st.apps.push(App { id: name.into(), name: name.into(), ..Default::default() });
+        }
+        for name in ["sunday", "friday the 13th", "left 4 dead 2", "7-zip", "forza horizon 5", "le mans 24h", "office 365"] {
+            assert!(matches!(&first(&st, name).act, Act::Launch(id) if id.to_lowercase() == name), "{name}");
+        }
+        for q in ["timer 10", "2+2*3", "today + 90", "24.12. - today", "rust-lang.org", "monday.com", "how tall is the eiffel tower", "photoshop"] {
+            assert!(!results(&st, q).iter().any(|h| matches!(h.act, Act::Jot(..))), "{q}");
+        }
+    }
+    #[test]
+    fn what_is_planned_is_found() {
+        let mut st = planning();
+        let today = st.today();
+        let event = |title: &str, start: i64, end: i64| smooth_core::ics::Event { title: title.into(), place: String::new(), start, end, all_day: false, link: None };
+        st.events = vec![event("Standup", today.add(-1).at(600), today.add(-1).at(615)), event("Conference", today.add(-1).at(600), today.add(1).at(600))];
+        st.events.extend((1..50).map(|d| event("Standup", today.add(d).at(600), today.add(d).at(615))));
+        st.own =
+            [(-1, "Dentist before"), (1, "Dentist")].map(|(d, t)| smooth_core::store::OwnEvent { title: t.into(), start: today.add(d).at(900), all_day: Some(false), ..Default::default() }).into();
+        st.todos = [("Water the flowers", false), ("Water the trees", true)].map(|(t, done)| smooth_core::store::Todo { text: t.into(), done, day: today.add(-3) }).into();
+        let found = |st: &State, q: &str| results(st, q).into_iter().filter(|h| matches!(h.act, Act::ShowDay(_) | Act::ShowTab(_))).map(|h| (h.title, h.sub)).collect::<Vec<_>>();
+        let one = |title: &str, sub: &str| vec![(title.to_string(), sub.to_string())];
+        assert_eq!(found(&st, "stand"), one("Standup", "Sunday, January 3 · 10:00"));
+        assert_eq!(found(&st, "dentist"), one("Dentist", "Sunday, January 3 · 15:00"));
+        assert_eq!(found(&st, "conference"), one("Conference", "Today"), "it goes on");
+        assert_eq!(found(&st, "water"), one("Water the flowers", "Today"));
+        assert!(found(&st, "wa").is_empty());
+        let h = first(&st, "dentist");
+        assert!(matches!(h.act, Act::ShowDay(d) if d == today.add(1)) && habit(&h).is_none());
+        // It stays where it is when the files come.
+        let file = file_hit(&smooth_platform::files::Hit { name: "dentist.pdf".into(), path: r"C:\dentist.pdf".into(), folder: false });
+        assert_eq!(refresh(&st, "dentist", &[file])[0].title, "Dentist");
+        st.cfg.home.todo = false;
+        assert!(found(&st, "water").is_empty(), "there would be nowhere to show it");
+    }
+    #[test]
+    fn bookmarks_are_found_if_they_are_wanted() {
+        let mut st = state();
+        st.apps.extend(["GitHub Desktop", "Chrome"].map(|n| App { id: n.into(), name: n.into(), ..Default::default() }));
+        let page = |name: &str, url: &str| format!(r#"{{"name":"{name}","url":"{url}"}}"#);
+        let inside = [
+            page("GitHub", "https://github.com/?token=1"),
+            page("Shut down", "https://a.org"),
+            page("Display", "https://b.org"),
+            page("Impôts – Accueil", "https://www.impots.gouv.fr/"),
+            page("Chrome", "https://c.org"),
+        ];
+        let many = (0..8).map(|i| page("Recipe", &format!("https://cake.com/{i}"))).collect::<Vec<_>>().join(",");
+        st.bookmarks = bookmarks::read(&format!(r#"{{"roots":{{"other":{{"children":[{},{{"name":"Food","children":[{many}]}}]}}}}}}"#, inside.join(","))).unwrap();
+        let found = |st: &State, q: &str| results(st, q).into_iter().filter(|h| h.kind == "Bookmark").map(|h| h.title).collect::<Vec<_>>();
+        assert!(found(&st, "github").is_empty() && found(&st, "recipe").is_empty(), "nobody asked for them");
+        st.cfg.search.bookmarks = true;
+        assert_eq!(found(&st, "impots"), ["Impôts – Accueil"]);
+        assert_eq!(found(&st, "food recipe").len(), 5);
+        let all = results(&st, "github");
+        assert_eq!((all[0].title.as_str(), all[1].title.as_str(), all[1].sub.as_str()), ("GitHub Desktop", "GitHub", "github.com"));
+        assert!(habit(&all[1]).is_none(), "they are not written down");
+        assert!(matches!(results(&st, "shut")[0].act, Act::Session(Session::ShutDown)));
+        for (q, kind) in [("chrome", "App"), ("shut down", "Command"), ("display", "Settings")] {
+            assert_eq!(results(&st, q)[0].kind, kind, "{q}");
+        }
+    }
+    #[test]
+    fn workspaces_are_found_by_their_names() {
+        let mut st = state();
+        st.workspaces = serde_json::from_str(r#"[{"name":"Writing","windows":[{"app":"notepad","screen":"a","at":[0,0,0.5,1]}]}]"#).unwrap();
+        assert!(matches!(&first(&st, "writing").act, Act::PutBack(n) if n == "Writing"));
+        assert!(matches!(first(&st, "workspaces").act, Act::Open(What::Workspaces)));
+    }
+    #[test]
+    fn modes_are_found_by_their_names() {
+        let mut st = state();
+        st.cfg.modes.list = ["Work", "Evening"].map(|n| smooth_core::config::Mode { name: n.into(), ..Default::default() }).into();
+        assert!(matches!(&first(&st, "evening").act, Act::UseMode(Some(n)) if n == "Evening"));
+        st.cfg.use_mode(Some("Evening"));
+        let h = first(&st, "evening");
+        assert!(matches!(h.act, Act::UseMode(None)) && h.sub == "On", "the same again leaves it");
+        assert_eq!(results(&st, "mode").iter().filter(|h| matches!(h.act, Act::UseMode(_))).count(), 2);
     }
     #[test]
     fn an_app_hidden_from_the_bar_can_be_pinned_there_again() {

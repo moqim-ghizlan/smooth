@@ -379,6 +379,10 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.backing",
             "bar.locked",
             "bar.scrolling",
+            "corners.top_left",
+            "corners.bottom_left",
+            "corners.bottom_right",
+            "corners.delay",
         ],
         Page::Islands => &[
             "bar.order",
@@ -452,6 +456,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "search.engine",
             "search.files",
             "search.everything",
+            "search.bookmarks",
             "search.windows_start",
             "search.start_at",
             "search.start_size",
@@ -483,7 +488,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
         Page::Feeds => &["weather.units", "weather.air"],
-        Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
+        Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.not_from", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
     }
 }
@@ -564,6 +569,14 @@ fn stand_ins(l: &mut List) {
     }
 }
 
+/// Why a setting does not do what it says.
+fn by_mode(m: Option<&smooth_core::config::Mode>) -> Option<String> {
+    Some(tr("Changed by the mode {}").replace("{}", &m?.name))
+}
+fn hidden(cfg: &Config, i: Island) -> Option<String> {
+    by_mode(cfg.mode().filter(|_| cfg.hides(i) && cfg.bar.zone(i).is_some()))
+}
+
 fn look(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -573,7 +586,9 @@ fn look(l: &mut List) {
     if !own {
         l.note(tr("A contrast theme is switched on in Windows, so its colours are used here too."));
     } else {
-        l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+        let themes = [(tr("Dark"), Theme::Dark), (tr("Light"), Theme::Light), (tr("Like Windows"), Theme::Auto)];
+        let themes = themes.map(|(name, t)| (name, cfg.theme() == t, Rc::new(move |c: &mut Config| c.choose_theme(t)) as Change));
+        l.pick(tr("Theme"), &by_mode(cfg.theme_mode()).unwrap_or_default(), &themes);
         if st.look.transparency {
             l.pick(
                 tr("Background"),
@@ -707,6 +722,44 @@ fn bar(l: &mut List) {
         l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
     }
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
+    corners(l);
+}
+
+pub fn corner_act(a: CornerAct) -> &'static str {
+    match a {
+        CornerAct::Nothing => tr("Nothing"),
+        CornerAct::Start => tr("Start"),
+        CornerAct::TaskView => tr("Task View"),
+        CornerAct::Desktop => tr("Show desktop"),
+        CornerAct::Lock => tr("Lock"),
+    }
+}
+fn corners(l: &mut List) {
+    use smooth_core::corners::Corner;
+    let cfg = &l.ui.st.cfg;
+    l.section(tr("Corners of the screen"));
+    let widest = CornerAct::ALL.iter().map(|a| l.ui.p.measure(corner_act(*a), 13.0, 600)).fold(0.0, f32::max);
+    for c in Corner::ALL {
+        let name = match c {
+            Corner::TopLeft => tr("Top left"),
+            Corner::BottomLeft => tr("Bottom left"),
+            Corner::BottomRight => tr("Bottom right"),
+        };
+        if c.touches(cfg.bar.edge) {
+            l.row(name, tr("The bar is there"), 0.0);
+        } else {
+            l.select(name, "", corner_act(cfg.corners.of(c)), widest, Menu::Corner(c));
+        }
+    }
+    if Corner::ALL.iter().any(|c| cfg.corner(*c) != CornerAct::Nothing) {
+        let delays = [tr("Short"), tr("Medium"), tr("Long")].into_iter().zip(Corners::DELAYS);
+        l.pick(
+            tr("Delay"),
+            tr("How long the pointer has to rest there"),
+            &delays.map(|(name, ms)| (name, cfg.corners.delay == ms, Rc::new(move |c: &mut Config| c.corners.delay = ms) as Change)).collect::<Vec<_>>(),
+        );
+    }
+    l.note(tr("Clicks right in a corner that is used here reach no other program. Top right is left alone: many close their windows there."));
 }
 
 fn islands(l: &mut List) {
@@ -718,16 +771,17 @@ fn islands(l: &mut List) {
         }
         l.section(tr("On the bar of this screen"));
         for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
-            let (on, key) = (cfg.bar.is_on(i, &key), key.clone());
+            let (on, key) = (cfg.bar.is_on(i, &key) && !cfg.hides(i), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
+                c.show_again(i);
                 c.bar.on_screen(&key, |s| {
                     s.without.retain(|x| *x != i);
                     s.without.extend(on.then_some(i));
                 })
             }));
             let here = st.only().is_some_and(|d| d.monitor == l.ui.ctx.monitor);
-            let sub = if here { l.room(i) } else { "" };
-            l.switch(island_name(i), sub, on, act);
+            let sub = hidden(cfg, i).unwrap_or_else(|| if here { l.room(i).into() } else { String::new() });
+            l.switch(island_name(i), &sub, on, act);
         }
         return;
     }
@@ -750,15 +804,18 @@ fn islands(l: &mut List) {
             .map(|(name, z)| {
                 (*name, now == *z, {
                     let z = *z;
-                    Rc::new(move |c: &mut Config| c.bar.put(i, z)) as Change
+                    Rc::new(move |c: &mut Config| {
+                        c.show_again(i);
+                        c.bar.put(i, z)
+                    }) as Change
                 })
             })
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
             _ => {
-                let sub = l.room(i);
-                l.pick(island_name(i), sub, &places)
+                let sub = hidden(cfg, i).unwrap_or_else(|| l.room(i).into());
+                l.pick(island_name(i), &sub, &places)
             }
         }
         if i == Island::Disk && now.is_some() {
@@ -1062,6 +1119,7 @@ fn search(l: &mut List) {
     if cfg.search.files {
         l.toggle("Everything", tr("While that program is running, it finds the files, on all disks"), cfg.search.everything, |c| c.search.everything ^= true);
     }
+    l.toggle(tr("Bookmarks of the browser"), tr("Those of Chrome, Edge and Brave. They stay on this computer"), cfg.search.bookmarks, |c| c.search.bookmarks ^= true);
     l.section(tr("Start"));
     let look = |to: StartButton| Act::Set(Rc::new(move |c: &mut Config| c.bar.start_button = to));
     let now = cfg.bar.start_button;
@@ -1108,7 +1166,8 @@ fn alerts(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Notifications"));
-    l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
+    let why = by_mode(cfg.quiet_mode()).unwrap_or_else(|| tr("New ones wait quietly in the home panel").into());
+    l.toggle(tr("Do not disturb"), &why, cfg.do_not_disturb(), |c| c.choose_quiet(!c.do_not_disturb()));
     l.toggle(tr("Quiet while the screen is shared"), tr("Or recorded, or shown the same by a projector"), cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
     let places = [(tr("Off"), None), (tr("Pill"), Some(Corner::Off)), ("↖", Some(Corner::TopLeft)), ("↗", Some(Corner::TopRight)), ("↙", Some(Corner::BottomLeft)), ("↘", Some(Corner::BottomRight))];
     let place = cfg.alerts.in_pill.then_some(cfg.alerts.card);
@@ -1367,7 +1426,7 @@ fn privacy(l: &mut List) {
     l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
     l.note(tr("Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once."));
     l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
-    l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars are in it too"), tr("Save…"), Act::KeepSettings);
+    l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too"), tr("Save…"), Act::KeepSettings);
     l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Load…"), Act::LoadSettings);
 }
 
@@ -1471,6 +1530,9 @@ mod tests {
             "feeds.calendars",
             "ai.sources",
             "ai.accounts",
+            "screen_time.limits",
+            "modes.active",
+            "modes.list",
         ];
         let on_pages = reset(Page::About).1;
         let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();

@@ -58,6 +58,21 @@ fn calendars() {
 }
 
 #[test]
+fn bookmarks() {
+    feed(
+        &[
+            r#"{"roots":{"bookmark_bar":{"children":[{"name":"Taxes","url":"https://me:x@www.taxes.gov/a?b#c"},{"name":"Food","children":[{"name":"","url":"HTTP://cake.com/"}]}]},"other":{},"synced":{}}}"#,
+        ],
+        |t| {
+            for b in bookmarks::read(t).unwrap_or_default() {
+                assert!(!b.name.is_empty() && !b.site().is_empty() && b.url.to_lowercase().starts_with("http"), "{b:?}");
+            }
+            drop(bookmarks::find(&bookmarks::together(bookmarks::read(t)), t));
+        },
+    );
+}
+
+#[test]
 fn network_answers() {
     feed(&[r#"{"results":[{"name":"London","latitude":51.5,"longitude":-0.1,"country":"UK","admin1":"England"}]}"#], |t| drop(feeds::towns(t, "London")));
     feed(
@@ -190,9 +205,11 @@ fn typed_text() {
             "1월 5일 오후 3시",
             "Nha sĩ ngày 5 tháng 1 năm 2028",
             "5 de enero",
+            "Gym every monday at 6pm",
+            "Loyer le 5 de chaque mois",
         ],
         |t| {
-            let _ = (quickadd::parse(t, today, today), quickadd::duration(t));
+            let _ = (quickadd::parse(t, today.at(600), today), quickadd::noted(t, today.at(600)), quickadd::duration(t));
         },
     );
     feed(&["tomorrow + 90 days", "24.12. - 2026-01-01", "friday - today"], |t| {
@@ -237,5 +254,35 @@ fn text_fields() {
         let (a, b) = t.selection();
         assert!(a <= b && b <= t.len());
         let _ = (t.selected(), t.before(b));
+    }
+}
+
+#[test]
+fn codes_in_pictures() {
+    let mut d = Dice(0x9E37_79B9_7F4A_7C15);
+    let good = qr::code("https://a.example/?q=1").unwrap();
+    for round in 0..3000 {
+        // Squares of any size with anything in them, and a good code with some of them changed.
+        let n = d.roll(60) * 4 + d.roll(2);
+        let any = qr::Code::new(n, (0..n * n).map(|_| d.roll(2) == 0).collect()).unwrap();
+        drop(qr_read::read(&any));
+        let mut squares: Vec<bool> = (0..good.size * good.size).map(|i| good.dark(i % good.size, i / good.size)).collect();
+        (0..round % 90).for_each(|_| squares[d.roll(good.size * good.size)] ^= true);
+        if let Ok(t) = qr_read::read(&qr::Code::new(good.size, squares).unwrap()) {
+            assert_eq!(t, "https://a.example/?q=1");
+        }
+    }
+    for _ in 0..300 {
+        // Pictures of any shape, with pieces of a code in them that do not fit together.
+        let (w, h, m) = (1 + d.roll(300), 1 + d.roll(300), 1 + d.roll(9));
+        let mut light = vec![d.roll(256) as u8; w * h];
+        for _ in 0..d.roll(8) {
+            let (x0, y0, from) = (d.roll(w), d.roll(h), d.roll(good.size));
+            for (x, y) in (y0..h.min(y0 + 90)).flat_map(|y| (x0..w.min(x0 + 90)).map(move |x| (x, y))) {
+                let (i, k) = (((x - x0) / m + from) % good.size, (y - y0) / m % good.size);
+                light[y * w + x] = if good.dark(i, k) { d.roll(90) as u8 } else { 160 + d.roll(90) as u8 };
+            }
+        }
+        drop(qr_find::read(&qr_find::Gray { w, h, light: &light }));
     }
 }

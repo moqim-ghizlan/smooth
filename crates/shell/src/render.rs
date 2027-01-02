@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, CornerAct, Edge, Engine, Island, Layout, Mode, Several, Showing, StartButton, StartSize, Tile};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -18,6 +18,7 @@ use smooth_core::ics::Event;
 use smooth_core::layout::Seat;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
+use smooth_core::scanned::Scanned;
 use smooth_core::stash::{Picture, Sort, StashKind};
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::tasks::{Aside, Task};
@@ -205,6 +206,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 What::Home
             }
         }
+        "workspaces" | "workspaces-empty" | "menu-workspace" => {
+            let app = |id: &str| format!(r#"{{"app":"{id}","screen":"a","at":[0,0,0.5,1]}}"#);
+            let one = |name: &str, apps: &[&str]| format!(r#"{{"name":"{name}","windows":[{}]}}"#, apps.iter().map(|a| app(a)).collect::<Vec<_>>().join(","));
+            let ids: Vec<&str> = st.apps.iter().map(|a| a.id.as_str()).take(7).collect();
+            let all = [one("Work", &ids[..3.min(ids.len())]), one("A quiet evening with a film, friends and the news", &ids)];
+            if name != "workspaces-empty" {
+                st.workspaces = serde_json::from_str(&format!("[{}]", all.join(","))).ok()?;
+            }
+            if name == "menu-workspace" {
+                What::Menu(Menu::Workspace("Work".into()))
+            } else {
+                What::Workspaces
+            }
+        }
         "calendar" => What::Calendar,
         "month" => {
             st.month = true;
@@ -273,10 +288,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pin_drag = Some(d);
             What::Start
         }
-        "search" => {
-            st.drafts.insert(Field::Search, TextBox::new("no"));
+        // `search:Dentist tomorrow 3pm` for anything else that can be typed.
+        _ if name == "search" || name.starts_with("search:") => {
+            let typed = name.strip_prefix("search:").unwrap_or("no");
+            st.drafts.insert(Field::Search, TextBox::new(typed));
             st.field = Some(Field::Search);
-            st.results = crate::search::results(st, "no");
+            st.results = crate::search::results(st, typed);
             What::Start
         }
         "code" => What::Code,
@@ -457,11 +474,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.weather.town = None;
             What::Settings(Page::Feeds)
         }
-        "menu-sender" => What::Menu(Menu::Sender("Notes".into(), true)),
+        "menu-sender" => What::Menu(Menu::Sender("Notes".into(), false, st.notes.iter().find(|n| crate::views::note::can_wait(n)).cloned().map(Rc::new))),
         "menu-tray" => {
             (st.in_tray, st.cfg.bar.by_tray) = (true, vec!["Notes".into()]);
             What::Menu(Menu::App("Notes".into()))
         }
+        "menu-limit" => What::Menu(Menu::Limit(st.cfg.screen_time.limits.keys().next()?.clone())),
+        "menu-modes" => {
+            modes(st);
+            What::Menu(Menu::Modes)
+        }
+        "quick-mode" => {
+            modes(st);
+            st.cfg.quick.tiles.push(Tile::Mode);
+            What::Quick(Quick::Main)
+        }
+        "settings-mode" => {
+            modes(st);
+            What::Settings(Page::Islands)
+        }
+        "settings-corners" => {
+            (st.cfg.bar.edge, st.cfg.corners.bottom_right) = (Edge::Top, CornerAct::Desktop);
+            What::Settings(Page::Bar)
+        }
+        "menu-corner" => What::Menu(Menu::Corner(smooth_core::corners::Corner::BottomRight)),
         "menu-limits" => What::Menu(Menu::Limits),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {
@@ -538,6 +574,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         let note = os::notify::Note { title: "Design review".into(), body: format!("{}  Small room", st.clock(990)), ..over(st).note };
                         st.toast = Some(Toast { note, until: soon, to: To::Event(Some("https://meet.jit.si/a".into())) });
                     }
+                    "qr" => {
+                        let Scanned::Link(body) = Scanned::new("https://example.com/menu/today?table=12") else { unreachable!() };
+                        st.toast = Some(Toast { note: os::notify::Note { title: tr("Copied").into(), body, ..over(st).note }, until: soon, to: To::Link("https://example.com".into()) });
+                    }
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
                     "download" => {
                         let note = os::notify::Note { title: "win.ini".into(), body: format!("{} · 2.4 MB", tr("Downloaded")), aumid: String::new(), face: None, source: None, ..st.notes[0].clone() };
@@ -600,6 +640,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
+/// A mode that leaves islands out and is quiet, and another one.
+fn modes(st: &mut State) {
+    let mode = |name: &str, without: &[Island], quiet| Mode { name: name.into(), without: without.into(), quiet, ..Default::default() };
+    st.cfg.modes.list = vec![mode("Work", &[Island::Github, Island::Wallpaper], false), mode("A quiet evening with a film and friends", &[Island::Cpu, Island::Memory, Island::Disk], true)];
+    st.cfg.use_mode(Some("A quiet evening with a film and friends"));
+}
 /// Somebody pays for more than one plan, all of them on the bar.
 fn many(st: &mut State) {
     let utc = os::util::now();
@@ -1158,7 +1204,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false, link: None };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), all_day: None }];
+    let gym = OwnEvent { title: "Gym".into(), start: day.at(18 * 60 + 30), repeat: Some("FREQ=WEEKLY".into()), ..Default::default() };
+    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30), ..Default::default() }, gym];
+    st.find_again();
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,
@@ -1195,6 +1243,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
         }
     }
+    st.cfg.screen_time.limits = [(0, 60), (2, 120)].map(|(i, m): (usize, u32)| (ids[i].clone(), m)).into();
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];

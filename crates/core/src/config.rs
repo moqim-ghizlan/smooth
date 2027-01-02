@@ -280,6 +280,7 @@ pub enum Tile {
     Cast,
     Project,
     Accessibility,
+    Mode,
 }
 
 impl Tile {
@@ -303,6 +304,7 @@ impl Tile {
         Tile::Cast,
         Tile::Project,
         Tile::Accessibility,
+        Tile::Mode,
     ];
     /// The wide ones come first, and also say how things stand.
     pub fn wide(self) -> bool {
@@ -332,7 +334,182 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub modes: Modes,
+    pub screen_time: ScreenTimeCfg,
+    pub corners: Corners,
     pub tools: Tools,
+}
+
+/// What somebody wants to have different for a while, under a name. It lies on top of the settings and never changes them,
+/// so that there is nothing to put back.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modes {
+    /// The name of the one in use; empty for none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub active: String,
+    #[serde(deserialize_with = "known", skip_serializing_if = "Vec::is_empty")]
+    pub list: Vec<Mode>,
+    /// What was chosen otherwise since then. That counts until the next change of the mode.
+    #[serde(skip)]
+    lifted: Lifted,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mode {
+    pub name: String,
+    /// Islands that are left out meanwhile.
+    #[serde(deserialize_with = "known", skip_serializing_if = "Vec::is_empty")]
+    pub without: Vec<Island>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<Theme>,
+    /// Do not disturb, too. A mode can ask for quiet, but not end the one that somebody asked for.
+    pub quiet: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Lifted {
+    theme: bool,
+    quiet: bool,
+    islands: Vec<Island>,
+}
+impl Modes {
+    /// Nobody remembers more, and a menu should not get longer.
+    const MOST: usize = 6;
+    const NAME: usize = 40;
+    fn repair(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        for m in &mut self.list {
+            m.name = m.name.trim().chars().take(Self::NAME).collect::<String>().trim_end().into();
+            // Without them nobody would find the way back.
+            m.without.retain(|i| !i.fixed());
+        }
+        self.list.retain(|m| !m.name.is_empty() && seen.insert(m.name.clone()));
+        self.list.truncate(Self::MOST);
+        if !self.list.iter().any(|m| m.name == self.active) {
+            self.active.clear();
+            self.lifted = Lifted::default();
+        }
+    }
+}
+/// What counts now: the settings, and the mode on top of them.
+impl Config {
+    pub fn mode(&self) -> Option<&Mode> {
+        self.modes.list.iter().find(|m| m.name == self.modes.active)
+    }
+    /// `None` goes back to the settings as they are.
+    pub fn use_mode(&mut self, name: Option<&str>) {
+        self.modes.active = name.unwrap_or_default().into();
+        self.modes.lifted = Lifted::default();
+    }
+    /// The mode that says how it looks, if it does.
+    pub fn theme_mode(&self) -> Option<&Mode> {
+        self.mode().filter(|m| m.theme.is_some() && !self.modes.lifted.theme)
+    }
+    pub fn quiet_mode(&self) -> Option<&Mode> {
+        self.mode().filter(|m| m.quiet && !self.modes.lifted.quiet)
+    }
+    pub fn theme(&self) -> Theme {
+        self.theme_mode().and_then(|m| m.theme).unwrap_or(self.look.theme)
+    }
+    pub fn do_not_disturb(&self) -> bool {
+        self.alerts.do_not_disturb || self.quiet_mode().is_some()
+    }
+    /// Whether the mode leaves this island out.
+    pub fn hides(&self, i: Island) -> bool {
+        self.mode().is_some_and(|m| m.without.contains(&i)) && !self.modes.lifted.islands.contains(&i)
+    }
+    /// Whether an island is on the bar now, at least on one screen.
+    pub fn on_bar(&self, i: Island) -> bool {
+        self.bar.zone(i).is_some() && !self.hides(i)
+    }
+    /// A choice of the user counts at once, also against the mode.
+    pub fn choose_theme(&mut self, t: Theme) {
+        self.look.theme = t;
+        self.modes.lifted.theme = self.mode().is_some();
+    }
+    pub fn choose_quiet(&mut self, on: bool) {
+        self.alerts.do_not_disturb = on;
+        self.modes.lifted.quiet = self.mode().is_some();
+    }
+    pub fn show_again(&mut self, i: Island) {
+        if self.hides(i) {
+            self.modes.lifted.islands.push(i);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenTimeCfg {
+    /// Minutes a day after which the pill says so, by the id of the app. Nothing is closed.
+    pub limits: BTreeMap<String, u32>,
+}
+impl ScreenTimeCfg {
+    fn repair(&mut self) {
+        const DAY: u32 = 24 * 60;
+        const MOST: usize = 200;
+        self.limits.retain(|app, minutes| !app.trim().is_empty() && *minutes > 0);
+        self.limits.values_mut().for_each(|m| *m = DAY.min(*m));
+        while self.limits.len() > MOST {
+            self.limits.pop_last();
+        }
+    }
+}
+
+/// What happens when the pointer rests in a corner of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CornerAct {
+    #[default]
+    Nothing,
+    Start,
+    TaskView,
+    Desktop,
+    Lock,
+}
+impl CornerAct {
+    pub const ALL: [CornerAct; 5] = [CornerAct::Nothing, CornerAct::Start, CornerAct::TaskView, CornerAct::Desktop, CornerAct::Lock];
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Corners {
+    pub top_left: CornerAct,
+    pub bottom_left: CornerAct,
+    pub bottom_right: CornerAct,
+    /// Milliseconds the pointer has to rest there.
+    pub delay: u32,
+}
+impl Default for Corners {
+    fn default() -> Self {
+        Self { top_left: CornerAct::Nothing, bottom_left: CornerAct::Nothing, bottom_right: CornerAct::Nothing, delay: Self::DELAYS[1] }
+    }
+}
+impl Corners {
+    /// Those to choose from.
+    pub const DELAYS: [u32; 3] = [150, 300, 700];
+    pub fn of(&self, c: crate::corners::Corner) -> CornerAct {
+        match c {
+            crate::corners::Corner::TopLeft => self.top_left,
+            crate::corners::Corner::BottomLeft => self.bottom_left,
+            crate::corners::Corner::BottomRight => self.bottom_right,
+        }
+    }
+    pub fn of_mut(&mut self, c: crate::corners::Corner) -> &mut CornerAct {
+        match c {
+            crate::corners::Corner::TopLeft => &mut self.top_left,
+            crate::corners::Corner::BottomLeft => &mut self.bottom_left,
+            crate::corners::Corner::BottomRight => &mut self.bottom_right,
+        }
+    }
+}
+impl Config {
+    /// What this corner does now. One that touches the bar keeps what was chosen for it, but does nothing.
+    pub fn corner(&self, c: crate::corners::Corner) -> CornerAct {
+        if c.touches(self.bar.edge) {
+            CornerAct::Nothing
+        } else {
+            self.corners.of(c)
+        }
+    }
 }
 
 /// Something of Windows another program can stand in for.
@@ -984,6 +1161,8 @@ pub struct SearchCfg {
     pub files: bool,
     /// Ask the program Everything for them while it is running.
     pub everything: bool,
+    /// Look through the bookmarks of the browsers, too. They say a lot about somebody, so only when asked to.
+    pub bookmarks: bool,
     /// The Windows key and the button open the Start menu of Windows.
     pub windows_start: bool,
     pub start_at: StartAt,
@@ -1050,6 +1229,9 @@ pub struct Feeds {
     pub clipboard: bool,
     /// Leave out what looks like a key, a token or a private key.
     pub skip_secrets: bool,
+    /// Files of programs whose copies are never looked at. Some only make what was copied when somebody asks for it, and
+    /// are in trouble when that happens at once.
+    pub not_from: Vec<String>,
     /// Days after which it is forgotten, except for what is kept; 0 for never.
     pub forget_days: u32,
     /// How many texts and files are remembered; pictures are fewer, see `Stash::pictures`.
@@ -1255,6 +1437,7 @@ impl Default for SearchCfg {
             own: String::new(),
             files: true,
             everything: false,
+            bookmarks: false,
             windows_start: false,
             start_at: StartAt::Pill,
             start_size: StartSize::Normal,
@@ -1308,9 +1491,16 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![] }
     }
 }
+impl Feeds {
+    /// Whether what this program copies is left alone. `program` is its path.
+    pub fn leaves_alone(not_from: &[String], program: &str) -> bool {
+        let name = program.rsplit('\\').next().unwrap_or_default();
+        !name.is_empty() && not_from.iter().any(|n| n.trim().eq_ignore_ascii_case(name))
+    }
+}
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, forget_days: 0, remember: Stash::OTHERS }
+        Self { github: String::new(), calendars: vec![], clipboard: true, skip_secrets: true, not_from: vec!["illustrator.exe".into()], forget_days: 0, remember: Stash::OTHERS }
     }
 }
 
@@ -1388,6 +1578,9 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            modes: section(&t, "modes"),
+            screen_time: section(&t, "screen_time"),
+            corners: section(&t, "corners"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1442,6 +1635,9 @@ impl Config {
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
+        self.corners.delay = self.corners.delay.clamp(100, 2000);
+        self.screen_time.repair();
+        self.modes.repair();
     }
     /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
     /// must not throw away what is in use.
@@ -1502,6 +1698,20 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
+    fn corners_do_nothing_unless_told() {
+        use crate::corners::Corner;
+        assert_eq!(Config::parse("").corners, Corners::default());
+        assert!(Corner::ALL.iter().all(|c| Config::default().corner(*c) == CornerAct::Nothing));
+        let c = Config::parse("[corners]\ntop_left = \"Explode\"\nbottom_left = \"Lock\"\nbottom_right = \"Desktop\"\ndelay = 0");
+        assert_eq!((c.corners.top_left, c.corners.bottom_left, c.corners.bottom_right, c.corners.delay), (CornerAct::Nothing, CornerAct::Lock, CornerAct::Desktop, 100));
+        assert_eq!(Config::parse("[corners]\ndelay = 999999").corners.delay, 2000);
+        assert_eq!(Config::parse(&c.text().unwrap()), c);
+        // The bar is at the bottom at first, and those corners are its own.
+        assert_eq!(c.corner(Corner::BottomRight), CornerAct::Nothing);
+        let top = Config { bar: Bar { edge: Edge::Top, ..c.bar.clone() }, ..c };
+        assert_eq!(top.corner(Corner::BottomRight), CornerAct::Desktop);
+    }
+    #[test]
     fn a_reset_touches_only_what_it_names() {
         let mut c = Config::default();
         c.bar.pins = Some(vec!["a".into()]);
@@ -1516,6 +1726,100 @@ mod tests {
     fn timers_of_ones_own_stay_sensible() {
         let c = Config::parse("[home]\nbreak_minutes = 999\ntimers = [0, 45]\n");
         assert_eq!((c.home.break_minutes, c.home.timers, c.home.focus_minutes), (60, [1, 45], 25));
+    }
+    /// A bar somebody has worked on, and three modes.
+    const WITH_MODES: &str = r#"
+        [look]
+        theme = "light"
+        [bar]
+        left = ["tray", "disk"]
+        order = ["cpu", "status", "pill", "apps", "gpu", "ai"]
+        right = ["screen-time"]
+        tray_pins = ["vpn"]
+        [bar.screens.tv]
+        without = ["cpu"]
+        [modes]
+        active = "Work"
+        [[modes.list]]
+        name = "Work"
+        without = ["gpu", "screen-time", "pill", "apps", "status", "teleport", 7]
+        [[modes.list]]
+        name = " Evening "
+        theme = "dark"
+        quiet = true
+        [[modes.list]]
+        name = "Nothing"
+    "#;
+    #[test]
+    fn a_mode_leaves_the_settings_alone() {
+        let mut c = Config::parse(WITH_MODES);
+        assert_eq!(Config::parse(&c.text().unwrap()), c);
+        c.use_mode(None);
+        let (first, text) = (c.clone(), c.text().unwrap());
+        let shown = |c: &Config| c.bar.islands().filter(|i| c.on_bar(*i)).collect::<Vec<_>>();
+        let all = shown(&c);
+        for name in ["Evening", "Work", "Nothing", "Work", "Evening", "none of them"] {
+            c.use_mode(Some(name));
+            c.repair();
+            assert_eq!((c.modes.active.as_str(), c.mode().is_some()), if name.len() > 9 { ("", false) } else { (name, true) });
+            assert_eq!(Config { modes: first.modes.clone(), ..c.clone() }, first, "{name}");
+            let away: &[Island] = if name == "Work" { &[Island::Gpu, Island::ScreenTime] } else { &[] };
+            assert_eq!(shown(&c), all.iter().filter(|i| !away.contains(i)).copied().collect::<Vec<_>>());
+            assert_eq!((c.theme(), c.do_not_disturb()), if name == "Evening" { (Theme::Dark, true) } else { (Theme::Light, false) });
+        }
+        c.use_mode(None);
+        assert_eq!((c.text().unwrap(), shown(&c)), (text, all));
+        assert!(!c.bar.is_on(Island::Cpu, "tv"), "what is different on one screen stays so");
+        // Who has never heard of them finds nothing about them in the file.
+        let plain = Config::default().text().unwrap();
+        assert!(!plain.contains("active") && !plain.contains("list"));
+    }
+    #[test]
+    fn a_choice_counts_more_than_the_mode() {
+        let mut c = Config::parse(WITH_MODES);
+        c.show_again(Island::Gpu);
+        assert!(c.on_bar(Island::Gpu) && !c.on_bar(Island::ScreenTime));
+        c.use_mode(Some("Evening"));
+        assert!(c.theme_mode().is_some() && c.quiet_mode().is_some());
+        c.choose_theme(Theme::Light);
+        c.choose_quiet(false);
+        assert_eq!((c.theme(), c.do_not_disturb(), c.look.theme), (Theme::Light, false, Theme::Light));
+        c.bar.icon_size = 30.0;
+        assert!(!c.text().unwrap().contains("lifted"));
+        // Chosen anew, it is as it was written down.
+        c.use_mode(Some("Evening"));
+        assert_eq!((c.theme(), c.do_not_disturb()), (Theme::Dark, true));
+        c.use_mode(None);
+        assert_eq!((c.theme(), c.do_not_disturb(), c.bar.icon_size), (Theme::Light, false, 30.0));
+        // Quiet that was asked for does not end with a mode, and no mode ends it.
+        c.choose_quiet(true);
+        c.use_mode(Some("Work"));
+        assert!(c.do_not_disturb() && c.quiet_mode().is_none());
+    }
+    #[test]
+    fn modes_written_by_hand_are_put_right() {
+        let list = |t: &str| Config::parse(t).modes.list;
+        let names = |v: &[Mode]| v.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let c = Config::parse(WITH_MODES);
+        assert_eq!(names(&c.modes.list), ["Work", "Evening", "Nothing"]);
+        assert_eq!(c.modes.list[0].without, [Island::Gpu, Island::ScreenTime]);
+        let many = (0..9).map(|i| format!("[[modes.list]]\nname = \"{}\"\nquiet = {}\n", i % 8, i == 0)).collect::<String>();
+        let many = list(&many);
+        assert_eq!((names(&many), many[0].quiet), ((0..6).map(|i| i.to_string()).collect(), true));
+        // One that cannot be read does not take the others along.
+        let v = list("[modes]\nactive = \"gone\"\nlist = [{ name = \"a\", quiet = 3 }, 7, { name = \"\" }, { name = \"b\" }]");
+        assert_eq!(names(&v), ["b"]);
+        assert_eq!(list(&format!("[[modes.list]]\nname = \"{}\"", "😀".repeat(90)))[0].name.chars().count(), 40);
+        assert_eq!(Config::parse("[modes]\nactive = 7\nlist = 7"), Config::default());
+    }
+    #[test]
+    fn a_bad_limit_does_not_take_the_others_along() {
+        let c = Config::parse("[screen_time.limits]\nDiscord = 60\na = -1\nb = \"a lot\"\nc = 0\nd = 99999\n\"\" = 5\n'C:\\Jeux\\Été 2.exe' = 45\n[home]\nbreak_minutes = 7");
+        let limits: Vec<_> = c.screen_time.limits.iter().map(|(a, m)| (a.as_str(), *m)).collect();
+        assert_eq!(limits, [(r"C:\Jeux\Été 2.exe", 45), ("Discord", 60), ("d", 1440)]);
+        assert_eq!(c.home.break_minutes, 7);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        assert!(Config::default().screen_time.limits.is_empty());
     }
     #[test]
     fn tiles_from_another_version_do_not_take_the_others_along() {
@@ -1971,6 +2275,15 @@ mod tests {
         }
         assert!(Engine::KNOWN.iter().all(|k| site(k.2).is_some()));
         assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
+    }
+    #[test]
+    fn copies_of_some_programs_are_left_alone() {
+        let list = Config::parse("[feeds]\nclipboard = true").feeds.not_from;
+        let skips = |p: &str| Feeds::leaves_alone(&list, p);
+        assert!(skips(r"C:\Adobe\Illustrator.exe") && skips("ILLUSTRATOR.EXE"), "a file from before has the list too");
+        assert!(!skips(r"C:\Illustrator.exe\notepad.exe") && !skips(r"C:\my illustrator.exe") && !skips(""));
+        let own = Config::parse("[feeds]\nnot_from = ['Draw.exe', '']").feeds.not_from;
+        assert!(Feeds::leaves_alone(&own, r"D:\draw.exe") && !Feeds::leaves_alone(&own, r"D:\Illustrator.exe") && !Feeds::leaves_alone(&own, ""));
     }
     #[test]
     fn values_are_clamped() {

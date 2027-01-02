@@ -40,8 +40,8 @@ pub fn draw(ui: &mut Ui, step: u8) {
         1 => {
             head(ui, &mut a, tr("How should it look?"), tr("You can change all of this later in settings."));
             ui.text(tr("Theme"), a.cut_top(26.0), 12.5, 600, c.dim);
-            let t = st.cfg.look.theme;
-            let set = |t: Theme| Act::Set(Rc::new(move |c| c.look.theme = t));
+            let t = st.cfg.theme();
+            let set = |t: Theme| Act::Set(Rc::new(move |c| c.choose_theme(t)));
             ui.segments(
                 a.cut_top(42.0),
                 &[(tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)), (tr("Light").into(), t == Theme::Light, set(Theme::Light)), (tr("Like Windows").into(), t == Theme::Auto, set(Theme::Auto))],

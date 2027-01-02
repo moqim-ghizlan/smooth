@@ -547,32 +547,46 @@ pub struct Landing {
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
 }
+fn about(m: HMONITOR) -> Option<MONITORINFO> {
+    let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(m, &mut i).as_bool() }.then_some(i)
+}
+fn dpi(m: HMONITOR) -> f32 {
+    let (mut x, mut y) = (96, 96);
+    let _ = unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    x as f32
+}
+/// The place a window goes back to, whether it is minimised, and whether it is or will be maximised.
+fn standing(w: HWND) -> Option<(RECT, bool, bool)> {
+    unsafe {
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        GetWindowPlacement(w, &mut p).ok()?;
+        let hidden = IsIconic(w).as_bool();
+        Some((p.rcNormalPosition, hidden, IsZoomed(w).as_bool() || hidden && p.flags.contains(WPF_RESTORETOMAXIMIZED)))
+    }
+}
+/// How far the real place of a window `r` reaches beyond what is seen of it: left, top, right, bottom.
+fn edges(w: HWND, r: RECT) -> [f32; 4] {
+    let mut q = RECT::default();
+    if unsafe { DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32) }.is_err() {
+        return [0.0; 4];
+    }
+    [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32)
+}
 /// Where window `h` goes when it is dropped at that point of the desktop. A maximised one stays
 /// maximised and a full-screen one full-screen, so on the screen they are on they go nowhere.
 /// Others keep their size.
 pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
     unsafe {
         let w = hwnd(h);
-        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-        GetWindowPlacement(w, &mut p).ok()?;
-        let info = |m: HMONITOR| {
-            let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            GetMonitorInfoW(m, &mut i).as_bool().then_some(i)
-        };
-        let dpi = |m: HMONITOR| {
-            let (mut x, mut y) = (96, 96);
-            let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-            x as f32
-        };
+        let (normal, hidden, maximized) = standing(w)?;
         let (was, to) = (MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST));
-        let (old, new) = (info(was)?, info(to)?);
-        let hidden = IsIconic(w).as_bool();
-        let maximized = IsZoomed(w).as_bool() || hidden && p.flags.contains(WPF_RESTORETOMAXIMIZED);
+        let (old, new) = (about(was)?, about(to)?);
         if maximized && !hidden && was == to {
             return None;
         }
-        let mut place = from(p.rcNormalPosition);
-        let mut edges = [0.0; 4];
+        let mut place = from(normal);
+        let mut beyond = [0.0; 4];
         if !hidden && !maximized {
             let mut r = RECT::default();
             GetWindowRect(w, &mut r).ok()?;
@@ -581,16 +595,63 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
                 let all = from(new.rcMonitor);
                 return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized });
             }
-            let mut q = RECT::default();
-            if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
-                edges = [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32);
-            }
+            beyond = edges(w, r);
         }
         let k = dpi(to) / dpi(was);
-        let [l, t, r, b] = edges;
+        let [l, t, r, b] = beyond;
         let seen = land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), from(new.rcWork));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
         Some(Landing { monitor: id_of(to), seen: if maximized { from(new.rcWork) } else { seen }, place, maximized })
+    }
+}
+/// How a window stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stand {
+    pub monitor: isize,
+    /// What is seen of it on the desktop, or will be once it is neither minimised nor maximised.
+    pub seen: Rect,
+    pub maximized: bool,
+    pub minimized: bool,
+    /// Full screen, so better left alone.
+    pub full: bool,
+}
+pub fn stand(h: isize) -> Option<Stand> {
+    unsafe {
+        let w = hwnd(h);
+        let (normal, minimized, maximized) = standing(w)?;
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let i = about(m)?;
+        let mut s = Stand { monitor: id_of(m), seen: from(normal), maximized, minimized, full: false };
+        if minimized || maximized {
+            // Windows counts this place from where the room for windows begins. Its invisible edges cannot be told then.
+            if GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0 {
+                s.seen = s.seen.offset((i.rcWork.left - i.rcMonitor.left) as f32, (i.rcWork.top - i.rcMonitor.top) as f32);
+            }
+            return Some(s);
+        }
+        let mut r = RECT::default();
+        GetWindowRect(w, &mut r).ok()?;
+        let [l, t, right, b] = edges(w, r);
+        let all = from(r);
+        s.seen = rect(all.x + l, all.y + t, all.w - l - right, all.h - t - b);
+        s.full = covers(r, i.rcMonitor);
+        Some(s)
+    }
+}
+/// For `move_to`: where a window is to be seen, on that screen.
+pub fn landing_at(h: isize, seen: Rect, monitor: isize, maximized: bool) -> Option<Landing> {
+    unsafe {
+        let w = hwnd(h);
+        let (_, hidden, zoomed) = standing(w)?;
+        let mut beyond = [0.0; 4];
+        if !hidden && !zoomed {
+            let mut r = RECT::default();
+            GetWindowRect(w, &mut r).ok()?;
+            let k = dpi(HMONITOR(monitor as _)) / dpi(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
+            beyond = edges(w, r).map(|e| (e * k).round());
+        }
+        let [l, t, r, b] = beyond;
+        Some(Landing { monitor, seen, place: rect(seen.x - l, seen.y - t, seen.w + l + r, seen.h + t + b), maximized })
     }
 }
 /// Move it there. `false` when Windows does not allow it, because the program
@@ -1369,6 +1430,31 @@ mod tests {
             assert!(!usable_popup(popup, true));
             DestroyWindow(owner).unwrap();
             assert!(!usable_popup(popup, false));
+        }
+    }
+
+    #[test]
+    fn a_window_goes_where_it_is_to_be_seen_and_says_so() {
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE, w!("STATIC"), w!("place"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 500, 400, None, None, None, None).unwrap();
+            let h = id(w);
+            let first = stand(h).unwrap();
+            assert!(!first.maximized && !first.minimized && !first.full, "{first:?}");
+            let to = rect(120.0, 90.0, 433.0, 307.0);
+            // Any number of times.
+            for _ in 0..3 {
+                assert!(move_to(h, &landing_at(h, to, first.monitor, false).unwrap()));
+                assert_eq!(stand(h).unwrap(), Stand { seen: to, ..first });
+            }
+            // Its place is still known while it is minimised, apart from the edges nobody sees.
+            let _ = ShowWindow(w, SW_SHOWMINNOACTIVE);
+            let hidden = stand(h).unwrap();
+            assert!(hidden.minimized && !hidden.maximized, "{hidden:?}");
+            assert!((hidden.seen.x - to.x).abs() < 30.0 && (hidden.seen.y - to.y).abs() < 30.0, "{hidden:?}");
+            assert!(move_to(h, &landing_at(h, to, first.monitor, false).unwrap()));
+            assert!(!stand(h).unwrap().minimized);
+            DestroyWindow(w).unwrap();
+            assert_eq!(stand(h), None);
         }
     }
 

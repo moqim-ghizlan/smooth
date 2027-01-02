@@ -839,7 +839,7 @@ pub mod session {
     }
     /// Whether the computer sleeps in Modern Standby. Such a one refuses to be suspended: it sleeps as soon as its screens
     /// are off.
-    fn modern_standby() -> bool {
+    pub fn modern_standby() -> bool {
         let mut can = SYSTEM_POWER_CAPABILITIES::default();
         unsafe { GetPwrCapabilities(&mut can) && can.AoAc && !can.SystemS3 }
     }

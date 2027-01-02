@@ -1,13 +1,16 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use crate::ask::{self, Audience, Outcome, Who};
 use smooth_core::agents::{Agent, Maker};
+use smooth_core::bookmarks::Bookmark;
 use smooth_core::color::Color;
-use smooth_core::config::{Ai, Config, Tool};
+use smooth_core::config::{Ai, Config, Feeds, Tool};
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::lyrics::{self, Song};
+use smooth_core::qr_find;
+use smooth_core::qr_read::Unread;
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, picture_sum, read_text, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
@@ -19,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -43,6 +46,8 @@ pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
+    /// The windows of that workspace are back, or as many as could be.
+    PutBack(String, crate::workspaces::Outcome),
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
@@ -77,6 +82,8 @@ pub enum Msg {
     Reads(bool),
     /// The words in a picture, or what went wrong.
     Words(Result<String, String>),
+    /// What the QR code in a picture says, or why it was not read. The outer error is about the picture.
+    Qr(Result<Result<String, Unread>, String>),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -101,6 +108,8 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
+    /// The bookmarks of the browsers, and the files they are from.
+    Bookmarks(Vec<(PathBuf, SystemTime)>, Vec<Bookmark>),
     /// The last files of the app whose menu was opened.
     Documents(u64, Vec<String>),
     Files(String, Vec<os::files::Hit>),
@@ -201,23 +210,28 @@ pub struct Copied {
 }
 
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,
-/// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
+/// and a big picture takes a while to save. Comes with the programs to leave alone, see `Feeds::not_from`.
+pub fn clips(link: &Link) -> Sender<Vec<String>> {
+    let (tx, rx) = channel::<Vec<String>>();
     let link = link.clone();
     thread("clipboard", move || {
         let (reader, mut sequence) = (os::clipboard::reader(), 0);
-        while rx.recv().is_ok() {
+        while let Ok(mut not_from) = rx.recv() {
             // Some programs clear it first and open it again to fill it, and would find us in the way.
             std::thread::sleep(Duration::from_millis(20));
             // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
+            while let Ok(newer) = rx.try_recv() {
+                not_from = newer;
+            }
             // What we copied ourselves is already where it belongs.
             if os::clipboard::owner() == link.host {
                 continue;
             }
             // Asked first: the program may be gone once its picture has been read.
             let mut from = os::clipboard::owner_program().unwrap_or_default();
+            if Feeds::leaves_alone(&not_from, &from) {
+                continue;
+            }
             // The Snipping Tool gives up saving its file when somebody opens the clipboard before it is done.
             if is_shot(&from, os::keys::since_snip()) {
                 os::clipboard::settle();
@@ -292,6 +306,17 @@ pub fn reads(link: &Link) {
 pub fn words(link: &Link, path: String) {
     let link = link.clone();
     thread("words", move || link.send(Msg::Words(os::ocr::read(&path).map(|l| read_text(&l)).map_err(|e| e.message()))));
+}
+pub fn qr(link: &Link, path: String) {
+    let link = link.clone();
+    let read = move || {
+        let p = os::image::decode(&os::vault::read(&path)?, 0)?;
+        // On white paper: what is see-through would be black, and the code with it.
+        let light = |q: &[u8; 4]| ((q[0] as u32 * 29 + q[1] as u32 * 150 + q[2] as u32 * 77) / 256 + 255 - q[3] as u32).min(255) as u8;
+        let light: Vec<u8> = p.bgra.as_chunks::<4>().0.iter().map(light).collect();
+        Ok(qr_find::read(&qr_find::Gray { w: p.w as usize, h: p.h as usize, light: &light }))
+    };
+    thread("qr", move || link.send(Msg::Qr(read().map_err(|e: windows::core::Error| e.message()))));
 }
 
 /// Measures the computer when asked. `None`: nobody looks any more.
@@ -411,6 +436,27 @@ pub fn start_pins(link: &Link) {
 pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
+}
+/// Nothing comes back while the files are the ones that are `known`.
+pub fn bookmarks(link: &Link, known: Vec<(PathBuf, SystemTime)>) {
+    let link = link.clone();
+    thread("bookmarks", move || {
+        let files = os::bookmarks::files();
+        if files == known {
+            return;
+        }
+        let read = |p: &PathBuf| std::fs::read_to_string(p).ok().and_then(|t| smooth_core::bookmarks::read(&t));
+        let mut lists = vec![];
+        for (path, _) in &files {
+            match read(path) {
+                Some(v) => lists.push(v),
+                // The browser may be writing it. What was found before is kept, and the next time Start opens it is read again.
+                None if known.iter().any(|k| k.0 == *path) => return,
+                None => {}
+            }
+        }
+        link.send(Msg::Bookmarks(files, smooth_core::bookmarks::together(lists)))
+    });
 }
 pub fn documents(link: &Link, id: String) {
     let (link, turn) = (link.clone(), DOCUMENTS.next());
@@ -844,7 +890,9 @@ pub fn choose_tool(link: &Link, t: Tool) {
 }
 
 /// Write the settings into a file the user chooses.
-pub fn keep_settings(link: &Link, cfg: Config) {
+pub fn keep_settings(link: &Link, mut cfg: Config) {
+    // Another computer does not begin in the middle of an evening.
+    cfg.use_mode(None);
     let link = link.clone();
     thread("settings", move || {
         if let Some(p) = crate::pick::settings(true) {

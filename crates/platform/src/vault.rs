@@ -13,6 +13,15 @@ pub fn seal(plain: Vec<u8>) -> Vec<u8> {
     let sealed = std::env::var_os("SMOOTH_HOME").is_none().then(|| crypt(&plain, true)).flatten();
     sealed.map_or(plain, |s| [MARK, &s].concat())
 }
+/// The same for what must never lie there for anybody to read: where it cannot be sealed, an empty list is written.
+pub fn seal_or_drop(plain: Vec<u8>) -> Vec<u8> {
+    let sealed = seal(plain);
+    if sealed.starts_with(MARK) {
+        sealed
+    } else {
+        b"[]".to_vec()
+    }
+}
 /// An error if it was sealed by another user, or on another computer.
 pub fn unseal(b: Vec<u8>) -> Result<Vec<u8>> {
     match b.strip_prefix(MARK) {
@@ -59,6 +68,7 @@ mod tests {
     fn only_what_is_sealed_is_opened() {
         let sealed = seal(b"a secret".to_vec());
         assert!(sealed.starts_with(MARK) && !sealed.windows(6).any(|w| w == b"secret"));
+        assert!(seal_or_drop(b"a secret".to_vec()).starts_with(MARK));
         assert_eq!(unseal(sealed.clone()).unwrap(), b"a secret");
         assert_eq!(unseal(b"[]".to_vec()).unwrap(), b"[]");
         assert!(unseal(sealed[..sealed.len() - 4].to_vec()).is_err());

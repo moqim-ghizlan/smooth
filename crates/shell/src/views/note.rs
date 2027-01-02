@@ -18,7 +18,7 @@ const MOST: f32 = 68.0;
 /// What it says, and where a click on it leads.
 pub fn whole(t: &Toast) -> (String, Act) {
     let act = match &t.to {
-        To::Sender | To::Flash | To::Timer(_) | To::Event(_) => Act::NoteOpen(t.note.id),
+        To::Sender | To::Flash | To::Timer(_) | To::Event(_) | To::Limit(_) | To::Link(_) => Act::NoteOpen(t.note.id),
         To::Thread(id) => Act::Agent(id.clone()),
         To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
         To::File(p) => Act::Url(p.clone()),
@@ -28,13 +28,19 @@ pub fn whole(t: &Toast) -> (String, Act) {
 }
 /// A right click on it leads to a menu about whoever sent it, if that is not us.
 pub fn about(st: &State, n: &smooth_platform::notify::Note, flash: bool) -> Option<Act> {
-    (!n.aumid.is_empty()).then(|| Act::Open(What::Menu(Menu::Sender(st.sender(n), flash))))
+    (!n.aumid.is_empty()).then(|| Act::Open(What::Menu(Menu::Sender(st.sender(n), flash, (!flash).then(|| std::rc::Rc::new(n.clone()))))))
+}
+/// Whether it may be put off, which writes it down. Login codes never are, and are of no use by then.
+pub fn can_wait(n: &smooth_platform::notify::Note) -> bool {
+    let text = format!("{}\n{}", n.title, n.body);
+    !n.aumid.is_empty() && !text.trim().is_empty() && smooth_core::codes::find(&text).is_none()
 }
 /// What else can be done about it: the words on the button, what they mean, and how wide it is.
 pub fn extra(sh: &Shared, t: &Toast) -> Option<(String, &'static str, Act, f32)> {
     let (label, name, act) = match &t.to {
         To::Timer(_) => (format!("+5 {}", tr("min")), tr("Five more minutes"), Act::Snooze),
         To::Event(Some(link)) => (tr("Join").into(), tr("Join"), Act::Join(link.clone())),
+        To::Link(link) => (tr("Open").into(), tr("Open link"), Act::Join(link.clone())),
         _ => return None,
     };
     let w = sh.measure(&label, 13.0, 600, None).0.ceil() + 24.0;
@@ -45,6 +51,9 @@ pub fn face(ui: &mut Ui, t: &Toast, r: Rect) {
     let n = &t.note;
     if let To::File(p) = &t.to {
         return ui.picture(&IconRef::File(p.clone()), r.center(32.0, 32.0));
+    }
+    if let To::Limit(id) = &t.to {
+        return ui.picture(&IconRef::App(id.clone()), r.center(32.0, 32.0));
     }
     match Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
@@ -77,5 +86,29 @@ pub fn draw(ui: &mut Ui) {
     ui.icon_button(rect(a.w - 38.0, 8.0, 28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
     if let To::File(p) = &t.to {
         ui.icon_button(rect(a.w - 68.0, 8.0, 28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    #[test]
+    fn a_click_on_what_a_qr_code_said_does_not_open_it() {
+        let note = smooth_platform::notify::Note {
+            id: 0,
+            app: smooth_core::APP.into(),
+            aumid: String::new(),
+            title: "Copied".into(),
+            body: "example.com".into(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
+        let t = Toast { note, until: Instant::now(), to: To::Link("https://example.com".into()) };
+        assert!(matches!(whole(&t).1, Act::NoteOpen(0)), "only its button does");
     }
 }

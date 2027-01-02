@@ -8,8 +8,10 @@ use crate::views::topic;
 use crate::win;
 use smooth_core::agents::Maker;
 use smooth_core::config::{Island, Several, Tool, Tools};
+use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::later::{self, When};
 use smooth_core::layout::Seat;
 use smooth_core::removal::Remove;
 use smooth_core::start::{StartPins, Tile};
@@ -83,6 +85,12 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Only(_)
             | Act::RestartExplorer
             | Act::Keyboard(_)
+            | Act::SeriesDelete(..)
+            | Act::Later(..)
+            | Act::UseMode(_)
+            | Act::KeepWindows(_)
+            | Act::RenameWorkspace(_)
+            | Act::ForgetWorkspace(_)
     )
 }
 
@@ -370,7 +378,7 @@ impl App {
             }
 
             Act::Join(link) => {
-                if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_))) {
+                if self.st.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_) | To::Link(_))) {
                     self.dismiss(0);
                 }
                 self.act(Act::Url(link), at);
@@ -398,6 +406,10 @@ impl App {
             Act::Words(path) => {
                 self.close(true);
                 jobs::words(&self.link, path);
+            }
+            Act::Qr(path) => {
+                self.close(true);
+                jobs::qr(&self.link, path);
             }
             Act::Peek => self.peek(),
             Act::Sort(s) => self.sort_clips(s),
@@ -455,9 +467,11 @@ impl App {
                 let note = self.st.note(id).cloned();
                 // After a while of focus: to the break that has begun, and to what came in the meantime.
                 let home = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && t.to == To::Timer(true));
+                let limit = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && matches!(t.to, To::Limit(_)));
                 self.dismiss(id);
                 match note {
                     _ if home => self.open(What::Home, Some(at.monitor), None),
+                    _ if limit => self.open(What::Widget(Island::ScreenTime), Some(at.monitor), None),
                     Some(notify::Note { click: Some(Click::Open(l)), .. }) => self.act(Act::Url(l), at),
                     Some(notify::Note { click: Some(c @ Click::Tell(_)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, c),
                     Some(n) if n.tray.as_ref().is_some_and(tray::balloon_clicked) => {
@@ -475,6 +489,11 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Later(n, when) => self.put_off(&n, when),
+            Act::PutBack(name) => self.put_windows_back(name),
+            Act::KeepWindows(name) => self.keep_windows(&name),
+            Act::RenameWorkspace(name) => self.rename_workspace(name),
+            Act::ForgetWorkspace(name) => self.forget_workspace(&name),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
                 self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));
@@ -499,6 +518,33 @@ impl App {
                 self.st.day = d;
                 self.dirty |= topic::VIEW;
             }
+            Act::ShowDay(d) => {
+                // Opening it goes to today.
+                self.act(Act::Open(What::Calendar), at);
+                self.st.day = d;
+            }
+            Act::ShowTab(t) => {
+                self.act(Act::Tab(t), at);
+                self.act(Act::Open(What::Home), at);
+            }
+            Act::Jot(text, todo) => {
+                let Some(e) = quickadd::noted(&text, self.st.now) else { return };
+                if self.panel() == Some(&What::Start) {
+                    self.close(true);
+                }
+                let (title, when) = (e.title.clone(), self.st.first_time(&e));
+                self.note_down(e, todo);
+                // It was a free sentence: whoever typed it can see at a glance how it was taken.
+                self.say(&title, &when);
+            }
+            Act::UseMode(name) => {
+                if self.panel() == Some(&What::Start) {
+                    self.close(true);
+                }
+                self.set(|c| c.use_mode(name.as_deref()));
+                let now = self.st.cfg.mode().map_or(tr("Off").to_string(), |m| m.name.clone());
+                self.say(tr("Mode"), &now);
+            }
             Act::Forecast(n) => {
                 self.st.forecast = n;
                 self.dirty |= topic::VIEW;
@@ -508,6 +554,11 @@ impl App {
                 self.set_field(None);
                 self.st.month ^= true;
                 self.dirty |= topic::VIEW;
+            }
+            Act::SeriesDelete(e, day) => {
+                if self.st.end_series(&e, day) {
+                    self.events_changed();
+                }
             }
             Act::EventDelete(i) => {
                 if i < self.st.own.len() {
@@ -930,6 +981,25 @@ impl App {
             self.close(true);
         }
     }
+    /// Say a notification again at another time. It goes only once that is sure.
+    fn put_off(&mut self, n: &notify::Note, when: When) {
+        // The clock of the menu may be a minute old.
+        let at = when.at(util::local_now());
+        if !crate::views::note::can_wait(n) {
+            return;
+        }
+        let l = later::Later { at, app: n.app.clone(), aumid: n.aumid.clone(), title: n.title.clone(), body: n.body.clone(), source: n.source.clone() };
+        if !self.st.later.add(l) {
+            return self.say(tr("Later"), tr("There is no room for another one"));
+        }
+        self.unsaved.later = true;
+        self.after(Tick::Save, 400);
+        // Without a number there may be another one on show by now.
+        if n.id != 0 || self.st.toast.as_ref().is_some_and(|t| t.note.id == 0 && (&t.note.title, &t.note.body) == (&n.title, &n.body)) {
+            self.dismiss(n.id);
+        }
+        self.say(tr("Later"), &self.st.when(Date::of(at), Some(minutes(at))));
+    }
     fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.
         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
@@ -971,7 +1041,7 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
-    fn copy_code(&self, t: &str) -> bool {
+    pub fn copy_code(&self, t: &str) -> bool {
         self.run.hands_off || clipboard::write_secret(self.link_host(), t)
     }
     /// Remember what was picked for what was typed.
@@ -989,9 +1059,28 @@ impl App {
         self.dirty |= topic::LISTS;
     }
     fn events_changed(&mut self) {
+        // What was left out before the calendar begins is of no use any more.
+        let shown = self.st.today().add(-60);
+        self.st.own.iter_mut().for_each(|e| e.except.retain(|d| *d >= shown));
+        self.st.find_again();
         self.unsaved.own = true;
         self.after(Tick::Save, 500);
         self.dirty |= topic::AGENDA;
+    }
+
+    /// Keep a new to-do or event. `todo`: without a time it is a thing to do, not an event of the whole day.
+    fn note_down(&mut self, e: quickadd::Entry, todo: bool) {
+        match e.minutes {
+            // A thing to do does not come back.
+            None if todo && e.repeat.is_none() => {
+                self.st.todos.push(Todo { text: e.title, done: false, day: e.day });
+                self.todos_changed();
+            }
+            m => {
+                self.st.own.push(OwnEvent { title: e.title, start: e.day.at(m.unwrap_or(0)), all_day: Some(m.is_none()), repeat: e.repeat.map(|r| r.rule().into()), except: vec![] });
+                self.events_changed();
+            }
+        }
     }
 
     /// Change what is pinned in Start. From the first change on it has pins of its own.
@@ -1022,25 +1111,20 @@ impl App {
         match f {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
+            Field::Workspace => self.name_workspace(&text),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
                 let page = if f == Field::Agenda { self.st.day } else { today };
-                let Some(e) = quickadd::parse(&text, today, page) else { return };
-                let day = e.day;
-                match (f, e.minutes) {
-                    (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
-                        self.todos_changed();
+                let Some(e) = quickadd::parse(&text, self.st.now, page) else { return };
+                let (day, before, back) = (e.day, self.st.own.len(), e.repeat.is_some());
+                self.note_down(e, f == Field::Todo);
+                if self.st.own.len() > before {
+                    // One that comes back can begin on another day than the one on show.
+                    if f == Field::Todo || back {
+                        self.st.day = day;
                     }
-                    (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)), all_day: Some(m.is_none()) });
-                        self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
-                        self.written = Some(self.st.own.len() - 1);
-                    }
+                    self.written = Some(before);
                 }
                 clear(self);
             }
@@ -1149,7 +1233,7 @@ impl App {
         let today = self.st.today();
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
-        self.st.own.retain(|e| e.start > old);
+        self.st.own.retain(|e| e.start > old || e.comes_back());
     }
 }
 

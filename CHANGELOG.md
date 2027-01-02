@@ -3,6 +3,56 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Next
+
+### Start and search
+
+- Type an appointment in Start, such as `Dentist tomorrow 3pm`, and Enter puts it in your calendar. With a day and no time it becomes a
+  to-do. What you have planned is found there by its name, and opens the calendar at that day.
+
+- Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
+  read on your computer and go nowhere.
+
+### QR codes
+
+- Read the QR code in a picture or a screenshot, without your phone: from the card of a screenshot, or from the menu of a picture under Win+V. What it
+  says is copied. For a link you see which site it leads to, and a button opens it: nothing ever opens by itself. What sets up login codes, and the
+  password of a Wi-Fi network, is copied but neither shown nor kept. It is done on your computer. The picture itself stays in the list until you
+  delete it, also if there is a secret in it. Codes photographed at an angle cannot be read yet.
+
+### Workspaces
+
+- Keep where your windows are under a name, and put them back there later: after a screen was unplugged, or when everything is in a mess. It is in the menu of the bar, and
+  typing the name in Start does it too. Places are kept as parts of the screen, so half a screen stays half of any other. What is not open is not
+  started, nothing is ever closed, and you are told how many windows are in place.
+
+### Corners of the screen
+
+- Push the pointer into a corner of the screen and leave it there for a moment: Start, Task View, the desktop, or the lock screen. Choose it for each
+  corner under *Settings → Bar → Corners of the screen*. At first none of them does anything. The corners next to the bar stay with the bar, and the one at the
+  top right with the windows that are closed there. Nothing happens in a game or a video, nor with a button held down.
+
+### Modes
+
+- Give a name to what you want to have different for a while: islands to leave out, dark or light, Do not disturb. Your settings are not touched, and
+  are all back when you leave the mode. For now modes are written into `config.toml`, as the readme shows.
+
+### Notifications
+
+- A right click on a notification can put it off: for an hour, until the evening or until the next morning. Then it comes back in the pill, also after a
+  restart, and not while you share your screen or under Do not disturb. Until then it is kept encrypted. One with a login code cannot be put off.
+
+### Screen time
+
+- An app can have a limit per day: click it in the panel. When its time is up the pill says so, once. Nothing is closed, and nothing is said during
+  a game, while you share your screen or under Do not disturb. A browser counts as one app, whatever you do in it.
+
+### Calendar
+
+- Events of your own can come back: `Gym every Monday 6pm`, `Rent every month on the 5th`, `Sport chaque lundi 18h`. Every day, week, month or
+  year, in English and French for now. The cross asks whether only that day is to go or all of them. Should you go back to an older
+  version, it shows only the first time, and forgets the rest as soon as you change an event there.
+
 ## 0.7.2
 
 Only repairs this time, more than 160 of them, and most were sent in by you.

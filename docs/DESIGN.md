@@ -242,6 +242,18 @@ Text that looks like an access key, a token or a private key is not remembered (
 or a page about passwords has to stay. The text in a picture is read by Windows on this computer (`platform/ocr.rs`), and QR codes are made by
 `core/qr.rs`, at the lowest level of correction and up to 858 bytes: more would be too fine for the camera of a phone.
 
+They are read by our own code too, without a library: what is on a screen stands straight, which leaves mostly arithmetic. `core/qr_find.rs` looks for the
+three large marks (1:1:3:1:1 in both directions), tries the sizes that fit their distance and takes the one whose dotted lines alternate, then reads each
+square in its middle. What is dark is decided for each part of the picture, as a page can have several backgrounds. `core/qr_read.rs` undoes the mask,
+puts right what is wrong (Reed-Solomon) and *checks it again*: a code that is too damaged says nothing rather than something else, and a kind of content we do
+not know is not left out quietly. The codes in `core/tests/qr.txt` were made by another tool, because reading only what we write would not show a mistake
+made twice. Codes at an angle, as through a camera, are not found. It runs on a thread of its own and only when asked for, so the line is there for every picture.
+
+A QR code is a link nobody can read, which is why it is used to lead people astray. So nothing it says is ever opened by itself (`core/scanned.rs`). A
+button offers to, for `http` and `https` only, and not if the address has hidden characters, a name before an `@`, or a `\`. A click on the message is not
+enough. The site is always shown, and it is the path that is cut. `otpauth:` and `WIFI:` are copied as secrets, which our own list leaves out like any other
+program should. The picture they were in stays in the list.
+
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
 sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.
@@ -278,6 +290,9 @@ goes, and a screenshot that nobody took flies back into the pill.
    the taskbar is given back, then the program ends and the guard does its part (`panicked` in `shell/main.rs`).
 5. If Explorer restarts, it broadcasts `TaskbarCreated`. The new taskbar is hidden again. It is told to hide itself only if it does not already:
    being told makes Explorer arrange its taskbars anew, and it may show one of them again over that.
+6. Before the computer sleeps, the bar, the keys and the notification area go, and the taskbar comes back, as if Smooth had been closed. Five
+   seconds after it woke up all of it is taken over again. Some computers woke up to a black screen otherwise; nobody knows yet why. Not in
+   Modern Standby, where a computer sleeps whenever its screens are off.
 
 Whoever asks Explorer for something waits for its answer. That is what the thread `taskbar` is for: the interface only ever leaves a
 request there and goes on, even if Explorer never answers. On the way out it waits two seconds, and leaves the rest to the guard.
@@ -371,6 +386,28 @@ one of them at most). `core/layout.rs` places them.
   bar looks like in the meantime, or a wide island would jump to and fro.
 - Out in a corner of the screen a click means the island next to it.
 
+## Modes
+
+A mode is never applied to the settings, it is asked for when they are read: `Config::theme`, `do_not_disturb`, `hides` and `on_bar`. So nothing has
+to be remembered and put back, and a crash in between loses nothing. That means nobody may read `look.theme`, `alerts.do_not_disturb` or the
+zone of an island directly, unless it is about what is set and not about what counts now. A choice made against the mode is kept in `Modes::lifted`, which is not
+written down and ends with the next change of the mode.
+
+## Corners of the screen
+
+A corner that does something has a window of two by two pixels (`win::Spot`), as invisible as the input window of the bar. Windows then says when the pointer
+comes and goes. The other ways to know cost something all the time: a hook makes Windows wait for us at every move of the mouse, raw input wakes
+the program just as often, and asking every now and then is against the second rule. What it costs instead are the clicks on those four pixels, because a window that
+lets clicks through hears nothing of the mouse at all. So nothing is there unless it was chosen, the corner at the top right is not offered, since that is
+where people close windows, and while something is full screen the windows are hidden, not just ignored.
+
+Which corners there are is decided by `core/corners.rs`: only those where the pointer has to stop, so not where another screen goes on, and not the ones the bar touches.
+`place_corners` throws all windows away and makes them anew when anything about that changes, so none can be left behind.
+
+`Watch` lets a corner act once for each visit. A visit ends when the pointer is somewhere else, not when its window says so: Task View covers the
+corner it was opened from, and after the screen is unlocked the pointer may still be where it locked it. Only then, and until it has gone, a timer asks where the
+pointer is.
+
 ## An upright bar
 
 At the left or the right edge the bar is as narrow as it is high elsewhere, and its rows stand below each other. There is one translator for this,
@@ -422,6 +459,22 @@ Windows keeps it on its screen otherwise. Everything is posted, never sent, so a
 
 The live picture is moved, not registered again, or it would blink with every step of the mouse.
 
+## Workspaces
+
+A workspace is a list of places: the app, the screen by its lasting name, and left, top, width and height as parts of the room windows have there (`core/workspaces.rs`).
+Pixels would be wrong as soon as the scale, the screen or the bar changes. Which of several windows of an app goes where is decided by distance, so nothing
+moves that is right already, and no titles have to be written down.
+
+What is seen of a window is smaller than what Windows calls its place, because of the edges nobody sees. `wins::stand` and `wins::landing_at` take them off and
+add them again, in the pixels of the screen it goes to. While a window is minimised or maximised they cannot be told. Such a window is moved a second time once they can, and
+never a third time: two programs that want the same window somewhere else would not stop.
+
+Windows is asked to move them without waiting (`move_to`), so its answer says nothing. After a moment everything is read again, and that is what the pill
+tells. All of this is on a thread of its own.
+
+Left out: starting what is missing, as programs show other windows first, remember places of their own or never come. Windows that were snapped are in
+the right place afterwards, but Windows no longer knows that they belong together. And the order of the windows stays, so one can be back in its place behind another.
+
 ## Virtual desktops
 
 The public interface of Windows (`IVirtualDesktopManager`) only tells on which desktop a window is. Those that can do more are private and
@@ -470,6 +523,11 @@ Pages of the settings and tools of Windows are one short table in `shell/search.
 longer list for its own search, but it took 17 seconds to read the first time and is full of things this computer does not have.
 Files come from the index of Windows. If wanted, they come from Everything instead while that program runs: it is asked with a message to its window and
 answers with one (`platform/files/everything.rs`). We never start it, and when it does not answer, the index does.
+
+Bookmarks are off at first. Then the files of Chrome, Edge and Brave are looked at when Start opens, read if they have changed, and kept in memory only.
+Nothing else in those folders is opened. What opens an address opens anything, also a file or a program, so `core/bookmarks.rs` lets only pages through.
+A result shows the name of the site and not the whole address, which can hold a token, and none of it gets into `habits.json`. The page opens in the
+default browser, whichever one the bookmark is from.
 
 Shortcuts on the desktop count as apps when they start a program and the Start menu does not have it. The names of files that programs keep for
 themselves, such as `node_modules`, are left out.
@@ -540,6 +598,11 @@ new notification explains.
 
 ## Calendars
 
+An event of one's own that comes back is one entry in `events.json` with a rule as in a calendar file (`FREQ=WEEKLY`) and the days it is left out on.
+When it takes place is worked out by the same lines as for the calendars of others (`ics::dates`, `store::again`), from 60 days ago to 370 ahead, when the
+events or the day change and never while drawing (`State::find_again`). The 31st of a month and February 29 are left out where there are none.
+An older version of Smooth shows only the first time, and forgets the rule when it writes the file.
+
 A `Date` is always a Gregorian one, in the files, in what is typed and in every sum. Another calendar is only a way to show it, chosen under
 *Settings → General*: a second one for the small days below those of the month, or one by which months are laid out and days are named. Nothing of
 this comes from tables of our own. Windows has it all in its ICU (`platform/calendars.rs`), which is loaded when such a calendar is first needed and
@@ -556,6 +619,21 @@ A stopwatch is a timer that counts up, and a break after focus is an ordinary ti
 so they also outlive an update and a restart. The sound at the end is the alarm of Windows, played once. Reminders go with the minute of the clock too,
 and one that was slept through is still told while its event has not begun. An event only gets a button to join when its text holds an `https` address
 of a service known for video calls (`core/ics.rs`): a calendar may come from a stranger.
+
+## Notifications for later
+
+A right click can put a notification off. What is kept is what it said and which app it was from, not where a click led: that is often stale by then. It
+comes back with the minute of the clock, one at a time, and only when it can be seen and nobody else reads along; until then it stays in the list. It does
+not go through `App::toast`, which may decide to show nothing and looks for login codes to keep. Those cannot be put off in the first place, which
+is checked when the menu opens and again when it is chosen.
+
+## Limits for apps
+
+An app can have a limit per day in `config.toml`, as it is a choice and not a measurement. `App::screen_time` is the only place where time is added, so
+it also sees when a limit is passed: the time before is below it and the time after is not (`store::passed`). Nothing has to be written down to tell
+only once. What is told waits for the minute of the clock, and for the end of a game, of Do not disturb and of a shared screen: how long somebody has
+played is nobody else's business. Nothing is ever closed or hidden. Only the app in front counts, only while somebody is at the computer, and a browser
+is one app whatever is open in it.
 
 ## Meters
 
@@ -623,6 +701,8 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
+| `workspaces.json` | where windows were: the app, the screen and the place, never a title |
+| `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |

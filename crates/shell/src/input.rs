@@ -1266,6 +1266,7 @@ impl App {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
             What::Settings(_) => Some(Field::Find),
+            What::Workspaces => Some(Field::Workspace),
             _ => None,
         }
     }
