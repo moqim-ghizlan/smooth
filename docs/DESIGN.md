@@ -472,8 +472,34 @@ never a third time: two programs that want the same window somewhere else would 
 Windows is asked to move them without waiting (`move_to`), so its answer says nothing. After a moment everything is read again, and that is what the pill
 tells. All of this is on a thread of its own.
 
-Left out: starting what is missing, as programs show other windows first, remember places of their own or never come. Windows that were snapped are in
+Left out: starting what is missing of the places, as programs show other windows first, remember places of their own or never come. What a workspace is to start, it
+says in steps of its own. Windows that were snapped are in
 the right place afterwards, but Windows no longer knows that they belong together. And the order of the windows stays, so one can be back in its place behind another.
+
+### What a workspace starts
+
+Besides places a workspace can have steps (`core/steps.rs`): an app, a command or a server, pages in a browser, waiting for a port, a pause. What a step should do that this
+version does not understand is kept in the file and never started. `core/runs.rs` is a machine that only decides: it is told what has happened and says what to do
+next, so every way it can go wrong is a test without a single program. `shell/runs.rs` does what it says, and `platform/runs.rs` has what it takes of Windows.
+
+- The steps go in order. One that fails stops what follows and leaves alone what runs. Nothing is ever started again by itself.
+- A command starts suspended, is put into a job of its own and only then goes on, so nothing it starts can be missed. The job has no rule that ends it with us:
+  servers go on when Smooth ends, falls over or is updated. The job has a name, and the program itself holds a handle to it, so that the next copy of Smooth finds the same
+  job by the number of the program and the time it was started (`running.json`, sealed). One of the two alone proves nothing, as Windows uses numbers again. If the
+  first program is gone by then and only its children live, they are not found, and not touched.
+- What it writes goes to a file in `runs`, which is read while somebody looks at it, once a second and only the end. A pipe would end with us, and the server with the pipe.
+  These files cannot be sealed, since the server writes them itself.
+- Stopping is Ctrl+C, and if that does nothing Ctrl+Break. A program belongs to one console at a time, and a signal goes to everybody in it, so a short-lived
+  `smooth.exe --interrupt` goes into that console and not the bar. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
+  A browser with a window in there is left out: a server has opened it for somebody, who has other pages in it by now.
+- Apps and browsers never are in a job. They are known by their window: exactly one new window of that app, soon after it was asked for. With two nobody
+  can say which is ours, and then none is. Such a window is closed like with its cross, and may ask whether to save.
+- Nothing is started with the rights of an administrator, and while Smooth has them no command is.
+- A port is tried on 127.0.0.1 and ::1 during its step only. Before the first server starts, the ports that are waited for behind it are tried once: somebody who answers already is most
+  likely the server of last time, and everything would look fine while showing an old version.
+- A workspace starts only if the sum of its steps is the one somebody has said yes to. So a file from elsewhere is read first, and one that was changed by another program again.
+
+There is no page to make the steps with yet. They are written into a file, as the readme shows, and read from there.
 
 ## Virtual desktops
 
@@ -701,7 +727,9 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
-| `workspaces.json` | where windows were: the app, the screen and the place, never a title |
+| `workspaces.json` | where windows were: the app, the screen and the place, never a title; and what to start. Sealed, as a command may have a password in it |
+| `running.json` | what workspaces have started and is still running, sealed |
+| `runs` | what their programs write, not sealed; gone with the next start of Smooth once they have ended |
 | `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |

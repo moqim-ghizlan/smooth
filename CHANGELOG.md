@@ -25,6 +25,12 @@ those who use Smooth: what they will notice, in plain words.
 - Keep where your windows are under a name, and put them back there later: after a screen was unplugged, or when everything is in a mess. It is in the menu of the bar, and
   typing the name in Start does it too. Places are kept as parts of the screen, so half a screen stays half of any other. What is not open is not
   started, nothing is ever closed, and you are told how many windows are in place.
+- A workspace can also start what you work with, step by step: apps, servers, commands, pages in a browser, and waiting until a port answers. Typing its name in Start
+  is enough, also with "start" in front. A panel shows how far each step is, what a server writes, and what went wrong; a step can be tried again or skipped. Stopping
+  asks the servers to end as Ctrl+C does, "Close everything" also closes the windows that came with it, and only what does not end by itself can be forced, after a question.
+  Servers go on while Smooth restarts or is updated, and are found again. For now the steps are written into a file, as the readme shows, and loaded
+  with the button at the top of the list. You see all of it before it can start for the first time.
+- `workspaces.json` is now encrypted for your Windows account, as commands may have passwords in them.
 
 ### Corners of the screen
 

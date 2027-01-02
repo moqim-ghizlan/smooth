@@ -55,7 +55,7 @@ A finished download can wait there in the same way, if you switch that on under 
 
 **Workspaces** remember where your windows are. Arrange them as you like, give them a name with a right click on the bar, and that name puts them back
 later, from the same place or from the search. Only windows that are open move; nothing is started, closed or brought to you from another
-virtual desktop, and programs that run as administrator stay where they are.
+virtual desktop, and programs that run as administrator stay where they are. A workspace can also [start what you work with](#workspaces-that-start-something).
 
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
 the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
@@ -294,6 +294,44 @@ quiet = true
 What you leave out of a mode stays as it is. Choose one with a right click on the bar, by typing its name in Start, or with the tile *Mode* in quick settings,
 which you can switch on under *Settings → Quick settings*. The pill, the apps and the clock cannot be left out. The settings say where a mode has changed
 something, and what you choose there counts at once, also against the mode.
+
+## Workspaces that start something
+
+`start shop` in Start, and the editor, the servers and the pages of a project are there. There is no page to make the steps with yet: write them into a file, and load
+it with the button at the top of the list of workspaces. *Save…* in the menu of a workspace writes one back into a file, to change it.
+
+```json
+{
+  "name": "Shop",
+  "folder": "C:\\Projects\\shop",
+  "steps": [
+    { "do": "app", "target": "code", "args": ["-n", "."] },
+    { "do": "run", "name": "Back end", "line": "python -u manage.py runserver", "lasts": true },
+    { "do": "run", "name": "Front end", "line": "npm run dev", "folder": "client", "lasts": true },
+    { "do": "port", "port": 5173, "within": 60 },
+    { "do": "pages", "browser": "chrome", "urls": ["localhost:5173", "localhost:8000/admin"] }
+  ]
+}
+```
+
+| `do` | |
+|---|---|
+| `app` | an app by its name, its id or its file, and what it is given |
+| `run` | a command in `"shell"`: `"powershell"`, `"cmd"` or `"none"`. `lasts` is for a server, which is not meant to end; without it the next step waits until the command is done. `shown` gives it a window of its own |
+| `pages` | in a new window of that `browser`; without one they open wherever Windows opens them, and are never closed |
+| `port` | waits until something answers there, for at most `within` seconds |
+| `pause` | `secs` |
+
+Each step can have a `name`, a `folder` of its own, and `waits`: whether the next one comes only after it. You see all of it before it can start for the first time, and
+again after every change. Load only what you understand: a workspace can do anything you can do.
+
+*Stop* asks the servers to end, like Ctrl+C. *Close everything* also closes the windows that came with the workspace, as their cross does, and never one that was there
+before or that Smooth is not sure about. Servers go on while Smooth restarts. Their programs never run as administrator; while Smooth itself does, no command is started.
+What runs inside Docker or WSL does not end with the command that started it there, so give `docker compose up` without `-d`. Python keeps back what it
+writes unless it is started with `-u`.
+
+Workspaces are encrypted for your Windows account. What their servers write is not, as they write it themselves: it is in `%LOCALAPPDATA%\Smooth\runs`, can get large with a
+server that talks a lot, and is deleted with the next start of Smooth after the server has ended.
 
 ## Limits from anywhere
 
