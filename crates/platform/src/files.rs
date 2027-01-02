@@ -1,6 +1,8 @@
 //! Finding files through an index that is there already. Nothing is indexed here.
+mod arrivals;
 mod everything;
 mod find;
+pub use arrivals::{watch_all, Arrived, FOLDERS};
 pub use everything::search as everything;
 pub use find::{find as by_criteria, phrase, Cut, Found};
 
