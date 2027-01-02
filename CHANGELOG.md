@@ -13,6 +13,12 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### Corners of the screen
+
+- Push the pointer into a corner of the screen and leave it there for a moment: Start, Task View, the desktop, or the lock screen. Choose it for each
+  corner under *Settings → Bar → Corners of the screen*. At first none of them does anything. The corners next to the bar stay with the bar, and the one at the
+  top right with the windows that are closed there. Nothing happens in a game or a video, nor with a button held down.
+
 ### Modes
 
 - Give a name to what you want to have different for a while: islands to leave out, dark or light, Do not disturb. Your settings are not touched, and

@@ -381,6 +381,21 @@ to be remembered and put back, and a crash in between loses nothing. That means 
 zone of an island directly, unless it is about what is set and not about what counts now. A choice made against the mode is kept in `Modes::lifted`, which is not
 written down and ends with the next change of the mode.
 
+## Corners of the screen
+
+A corner that does something has a window of two by two pixels (`win::Spot`), as invisible as the input window of the bar. Windows then says when the pointer
+comes and goes. The other ways to know cost something all the time: a hook makes Windows wait for us at every move of the mouse, raw input wakes
+the program just as often, and asking every now and then is against the second rule. What it costs instead are the clicks on those four pixels, because a window that
+lets clicks through hears nothing of the mouse at all. So nothing is there unless it was chosen, the corner at the top right is not offered, since that is
+where people close windows, and while something is full screen the windows are hidden, not just ignored.
+
+Which corners there are is decided by `core/corners.rs`: only those where the pointer has to stop, so not where another screen goes on, and not the ones the bar touches.
+`place_corners` throws all windows away and makes them anew when anything about that changes, so none can be left behind.
+
+`Watch` lets a corner act once for each visit. A visit ends when the pointer is somewhere else, not when its window says so: Task View covers the
+corner it was opened from, and after the screen is unlocked the pointer may still be where it locked it. Only then, and until it has gone, a timer asks where the
+pointer is.
+
 ## An upright bar
 
 At the left or the right edge the bar is as narrow as it is high elsewhere, and its rows stand below each other. There is one translator for this,

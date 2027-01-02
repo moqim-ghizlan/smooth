@@ -22,6 +22,7 @@ that can be dragged to where the window should go, a program that wants you turn
 the bottom, at the top or upright at one of the sides. It can hide by itself, always or only while a window reaches it:
 touch the edge of the screen and it comes out from under the pointer, spreading to both sides. If you like, it also comes out
 when a program wants you. Screen time can tell you once a day that an app had its time; nothing is ever closed.
+A corner of the screen can open Start or Task View, show the desktop or lock the computer once the pointer has rested there, if you choose so.
 
 Hover over a player on the bar to play, pause or skip tracks from its window preview. Smooth shows the controls the
 player offers to Windows when it can match the app to a single media session. Turn off *Settings → Home panel → Music*
