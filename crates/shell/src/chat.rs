@@ -58,6 +58,8 @@ pub struct Shown {
     pub away: bool,
     /// Nothing is written down, so it is there until Smooth ends.
     pub passing: bool,
+    /// There are files of conversations that are not in the list: nobody looked yet, or Windows cannot open them any more.
+    pub left: bool,
     pub note: Option<Note>,
     /// What was copied last: the number of the message, and of the piece of code in it.
     pub copied: Option<(usize, Option<usize>)>,
@@ -101,6 +103,10 @@ impl Shown {
     /// What was written is not sent for this reason.
     pub fn hurdle(&self, text: &str, model: Option<&Model>) -> Option<Hurdle> {
         chat::hurdle(self.all.shown(), text, self.pictures.len(), model)
+    }
+    /// There is something to delete, also when nobody can ask any more.
+    pub fn any(&self) -> bool {
+        self.left || !self.all.index.chats.is_empty()
     }
     pub fn room(&self, text: &str, model: Option<&Model>) -> Room {
         room(self.all.shown().size(), weight(text, self.pictures.len()), model.and_then(|m| m.room))
@@ -194,6 +200,10 @@ fn read_chat(id: u64) -> Option<Chat> {
 }
 fn read_picture(id: u64, n: u32) -> Option<Vec<u8>> {
     vault::unseal_only(std::fs::read(picture_file(id, n)).ok()?).ok()
+}
+/// Whether any conversation is on the disk, without reading one.
+pub fn left() -> bool {
+    std::fs::read_dir(folder()).into_iter().flatten().flatten().any(|e| e.file_name().to_str().and_then(number).is_some_and(|n| n != DRAFT))
 }
 /// What the AI is told besides the question. Nothing about whoever asks, or the computer.
 fn system(today: Date) -> String {
@@ -298,6 +308,7 @@ impl App {
         let names = std::fs::read_dir(folder()).into_iter().flatten().flatten().map(|e| e.file_name());
         let files: Vec<u64> = names.filter_map(|n| number(n.to_str()?)).collect();
         index.mend(&files, read_chat);
+        self.st.chat.left = files.iter().any(|n| *n != DRAFT && index.get(*n).is_none());
         self.st.chat.all = Chats::new(index);
         // What was being written when Smooth ended.
         let Some(s) = read_chat(DRAFT).and_then(|c| c.turns.into_iter().next()) else { return };
@@ -426,9 +437,10 @@ impl App {
         for id in all {
             self.forget_chat(id);
         }
+        // Also what nobody could read any more. What is being written was not said yet, and stays.
+        self.writer.remove(folder());
+        self.st.chat.left = false;
         if self.talk.sealed {
-            // Also what nobody could read any more. What is being written was not said yet, and stays.
-            self.writer.remove(folder());
             self.talk.chats.insert(DRAFT);
             self.talk.pictures.extend(self.st.chat.pictures.iter().map(|n| (DRAFT, *n)));
         }

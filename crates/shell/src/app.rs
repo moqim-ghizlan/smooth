@@ -557,6 +557,7 @@ impl App {
         st.autostart = crate::install::autostart();
         st.installed = crate::install::installed();
         let ai = crate::ai::Gate::open(&mut st);
+        st.chat.left = crate::chat::left();
         media::quiet(&st.cfg.pill.quiet);
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),

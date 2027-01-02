@@ -1473,6 +1473,10 @@ fn assistant(l: &mut List) {
     l.field(tr("Model"), "", Field::AiModel, "");
     if now.ready {
         chats(l);
+    } else if st.chat.any() {
+        // They outlive the key, and nobody should need one to be rid of them.
+        l.section(tr("Chat"));
+        clear_chats(l);
     }
     l.note(key_stays());
 }
@@ -1501,6 +1505,9 @@ fn chats(l: &mut List) {
         if passing { tr("Stays only until Smooth ends") } else { "" },
         picks!(cfg.chat.keep, chat.keep; tr("Always") => KeepChats::Always, tr("1 month") => KeepChats::Month, tr("Until Smooth ends") => KeepChats::Not),
     );
+    clear_chats(l);
+}
+fn clear_chats(l: &mut List) {
     l.button(tr("Conversations"), "", tr("Clear everything"), Act::Open(What::Menu(Menu::ForgetChats)));
 }
 
