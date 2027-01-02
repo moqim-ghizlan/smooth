@@ -134,6 +134,14 @@ fn sing(st: &mut State) {
         t.position = 89.0;
     }
 }
+/// An AI that answers, with a made-up end of a key.
+fn known(st: &mut State) {
+    let model = |id: &str, name: &str| smooth_core::ai::Model { id: id.into(), name: name.into(), ..Default::default() };
+    let models = vec![model("small", "Small"), model("large", "Large"), model("large-2", "Large 2")];
+    st.cfg.assistant.model = "large".into();
+    st.drafts.insert(Field::AiModel, TextBox::new("large"));
+    st.assistant = crate::ai::Shown { ready: true, tail: Some("1Rf6".into()), kept: true, tried: Some(Ok(())), models, ..Default::default() };
+}
 /// What a timer says at its end.
 fn over(st: &State) -> Toast {
     let note = os::notify::Note { app: smooth_core::APP.into(), aumid: String::new(), title: tr("Time is up").into(), body: smooth_core::i18n::exact(600), source: None, ..st.notes[0].clone() };
@@ -504,6 +512,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.cfg.search.engine, st.cfg.search.apps_as) = (Engine::Own, AppsAs::List);
             What::Settings(Page::Search)
         }
+        "settings-key" => {
+            known(st);
+            What::Settings(Page::Assistant)
+        }
+        "menu-model" => {
+            known(st);
+            What::Menu(Menu::Model)
+        }
+        "menu-key" => What::Menu(Menu::ForgetKey(None)),
         "menu-system" => What::Menu(Menu::System),
         "menu-letters" => What::Menu(Menu::Letters),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),

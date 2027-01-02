@@ -81,6 +81,9 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::EndProcess(_)
             | Act::EndProgram(_)
             | Act::Set(_)
+            | Act::AiService(_)
+            | Act::AiModel(_)
+            | Act::ForgetKey
             | Act::Hush(..)
             | Act::Only(_)
             | Act::RestartExplorer
@@ -800,6 +803,15 @@ impl App {
                 self.close(false);
                 jobs::load_settings(&self.link);
             }
+            Act::AiService(s) => self.ai_service(s),
+            Act::AiModel(id) => self.ai_model(id),
+            Act::ReplaceKey => self.replace_key(),
+            Act::ForgetKey => self.forget_key(),
+            Act::ShowKey => {
+                self.st.assistant.show ^= true;
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::TryKey => self.try_key(),
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {
@@ -1183,7 +1195,8 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::AiKey => self.keep_key(&text),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::AiAddress | Field::AiModel => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1206,6 +1219,8 @@ impl App {
                 let name = feeds::github_user(&t).to_string();
                 self.set(|c| c.feeds.github = name)
             }
+            Field::AiAddress => self.set(|c| c.assistant.address = t),
+            Field::AiModel => self.set(|c| c.assistant.model = t),
             _ => {}
         }
     }

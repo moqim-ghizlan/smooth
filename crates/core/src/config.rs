@@ -334,10 +334,23 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub assistant: Assistant,
     pub modes: Modes,
     pub screen_time: ScreenTimeCfg,
     pub corners: Corners,
     pub tools: Tools,
+}
+
+/// Which AI answers. The key for it is not here but in a file of its own, and is only good for this service at this address:
+/// these settings are written in clear, and are given to others.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Assistant {
+    pub service: crate::ai::Service,
+    /// As it was written. Only for `Other`, see `ai::base`.
+    pub address: String,
+    /// Empty until somebody chooses one. None is chosen for them: some cost many times as much as others.
+    pub model: String,
 }
 
 /// What somebody wants to have different for a while, under a name. It lies on top of the settings and never changes them,
@@ -1578,6 +1591,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            assistant: section(&t, "assistant"),
             modes: section(&t, "modes"),
             screen_time: section(&t, "screen_time"),
             corners: section(&t, "corners"),
@@ -2294,5 +2308,15 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn which_ai_answers_is_read_line_by_line() {
+        use crate::ai::Service;
+        let c = Config::parse("[assistant]\nservice = \"other\"\naddress = \"http://localhost:11434\"\nmodel = \"llama\"\n");
+        assert_eq!(c.assistant, Assistant { service: Service::Other, address: "http://localhost:11434".into(), model: "llama".into() });
+        assert_eq!(Config::parse(&c.text().unwrap()).assistant, c.assistant);
+        let c = Config::parse("[assistant]\nservice = \"somebody\"\nmodel = \"x\"\nkey = \"never read\"\n");
+        assert_eq!(c.assistant, Assistant { model: "x".into(), ..Default::default() });
+        assert!(!c.text().unwrap().contains("never read"), "there is no place for a key");
     }
 }

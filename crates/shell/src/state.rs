@@ -112,6 +112,10 @@ pub enum Menu {
     AtRest,
     /// What the web is searched with.
     Engine,
+    /// The models of the AI.
+    Model,
+    /// The question before the key for the AI goes, and the service that takes the place of its own, if there is one.
+    ForgetKey(Option<smooth_core::ai::Service>),
     /// The drives the disk island can be about.
     Drive,
     /// The network adapters to measure.
@@ -161,13 +165,30 @@ pub enum Page {
     Alerts,
     Keys,
     Ai,
+    /// The key and the model for an AI, which has nothing to do with the limits of `Ai`.
+    Assistant,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::Look,
+        Page::Bar,
+        Page::Islands,
+        Page::Apps,
+        Page::Home,
+        Page::Quick,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Ai,
+        Page::Assistant,
+        Page::Feeds,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,6 +226,15 @@ pub enum Field {
     Find,
     /// The name for the windows that are open.
     Workspace,
+    AiKey,
+    AiAddress,
+    AiModel,
+}
+impl Field {
+    /// What is typed here is never copied out and never read aloud, whether it can be seen or not.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::AiKey)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -438,6 +468,15 @@ pub enum Act {
     KeepSettings,
     LoadSettings,
     Claude(Claude),
+    /// Another service for the AI. The key for the one before is forgotten.
+    AiService(smooth_core::ai::Service),
+    AiModel(String),
+    /// Type another key in the place of the one there is.
+    ReplaceKey,
+    ForgetKey,
+    ShowKey,
+    /// See whether the service answers, or stop waiting for that.
+    TryKey,
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -846,6 +885,7 @@ pub struct State {
     /// The only screen that tells about the newest notification or code; none if all of them do.
     pub told_on: Option<isize>,
     pub claude_ready: bool,
+    pub assistant: crate::ai::Shown,
     pub autostart: bool,
     /// This is the copy that `--install` made.
     pub installed: bool,
@@ -1020,6 +1060,7 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             wifi_show: false,
+            assistant: Default::default(),
             wifi_open: None,
             wifi_forget: None,
             switch: vec![],
@@ -1095,7 +1136,7 @@ impl State {
     }
     /// Whether dots stand for what is typed here.
     pub fn masked(&self, f: Field) -> bool {
-        f == Field::WifiPassword && !self.wifi_show
+        f.secret() && !if f == Field::AiKey { self.assistant.show } else { self.wifi_show }
     }
     /// The time at `secs` as the bar shows it.
     pub fn bar_clock(&self, secs: i64) -> String {

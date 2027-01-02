@@ -267,6 +267,14 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let line = |e: Engine, label: &str| i(if now == e { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c: &mut Config| c.search.engine = e)));
             Engine::KNOWN.iter().map(|k| line(k.0, k.1)).chain([None, line(Engine::Own, tr("Another one"))]).collect()
         }
+        Menu::Model => {
+            let now = st.cfg.assistant.model.as_str();
+            st.assistant.models.iter().map(|m| i(if m.id == now { g::CHECK } else { NONE }, &m.name, Act::AiModel(m.id.clone()))).collect()
+        }
+        Menu::ForgetKey(next) => {
+            let does = next.map_or(Act::ForgetKey, Act::AiService);
+            vec![says(QUESTION, tr("Forget this key?").into()), None, bad(g::DELETE, tr("Forget"), does), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
         Menu::System => {
             let tools = ["Installed apps", "Power options", "Event Viewer", "About this PC", "Device Manager", "Network connections", "Disk Management", "Computer Management"];
             let mut v: Vec<_> = tools.into_iter().filter_map(search::tool).map(|(glyph, label, act)| i(glyph, label, act)).collect();
@@ -480,7 +488,7 @@ fn letters(ui: &mut Ui) {
 /// So much of a list without end is seen at once. The half row says that there is more.
 const SEEN: f32 = 10.5 * ROW;
 fn scrolls(m: &Menu) -> bool {
-    *m == Menu::Fonts
+    matches!(m, Menu::Fonts | Menu::Model)
 }
 /// The languages are read down one column after the other, so that all of them are seen at once.
 fn columns(m: &Menu) -> usize {

@@ -334,6 +334,7 @@ pub struct App {
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
     pub unsaved: Unsaved,
+    pub ai: crate::ai::Gate,
     writer: store::Writer,
     lister: wins::Lister,
     icon_retries: smooth_core::icons::Retries,
@@ -541,6 +542,7 @@ impl App {
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         st.installed = crate::install::installed();
+        let ai = crate::ai::Gate::open(&mut st);
         media::quiet(&st.cfg.pill.quiet);
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -579,6 +581,7 @@ impl App {
             timers: vec![],
             next_track: None,
             unsaved: Unsaved::default(),
+            ai,
             writer,
             lister: wins::Lister::default(),
             icon_retries: Default::default(),
@@ -2214,14 +2217,16 @@ impl App {
             Msg::Kept(Err(e)) => self.say(tr("That did not work"), &e),
             Msg::Loaded(None) => self.say(tr("That did not work"), tr("This file does not hold settings of Smooth")),
             Msg::Loaded(Some(new)) => {
-                // Which programs start is not for a file to say that may come from somebody else.
+                // Which programs start is not for a file to say that may come from somebody else, nor who is told what is asked.
                 self.set(|c| {
                     let general = smooth_core::config::General { welcomed: c.general.welcomed, ..new.general.clone() };
-                    *c = Config { general, tools: std::mem::take(&mut c.tools), ..*new };
+                    *c = Config { general, tools: std::mem::take(&mut c.tools), assistant: std::mem::take(&mut c.assistant), ..*new };
                 });
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
+            Msg::Ai(turn, e) => self.ai_says(turn, e),
+            Msg::AiModels(turn, r) => self.ai_models(turn, r),
             Msg::Drives(d) => {
                 if self.st.drives != d {
                     self.st.drives = d;
@@ -3052,6 +3057,8 @@ impl App {
         self.st.monitor = monitor;
         self.show_focus(None);
         self.set_field(None);
+        // Not by chance still there when somebody else looks at the page.
+        self.forget_typed_key();
         if fresh {
             if what == What::Start {
                 self.theirs.opened();
@@ -3091,6 +3098,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.forget_typed_key();
         self.theirs.replaced(self.shown.panel.as_ref().map(|p| &p.what), &what);
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
@@ -3191,7 +3199,14 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [
+                    (Field::Name, &c.general.name),
+                    (Field::Words, &c.pill.words),
+                    (Field::Engine, &c.search.own),
+                    (Field::Github, &c.feeds.github),
+                    (Field::AiAddress, &c.assistant.address),
+                    (Field::AiModel, &c.assistant.model),
+                ] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -3221,6 +3236,7 @@ impl App {
         self.set_field(None);
         self.st.start_folder = None;
         self.forget_password();
+        self.forget_typed_key();
         self.st.only = None;
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
@@ -3939,6 +3955,9 @@ impl App {
         }
         if was.pill != now.pill {
             self.lyrics();
+        }
+        if (was.assistant.service, &was.assistant.address) != (now.assistant.service, &now.assistant.address) {
+            self.ai_moved();
         }
         self.st.stash.most = Some(now.feeds.remember);
         if was.weather.town != now.weather.town {

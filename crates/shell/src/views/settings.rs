@@ -4,6 +4,7 @@ use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::ai::{base, Service};
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
@@ -34,6 +35,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
+        Page::Assistant => (g::KEY, tr("Assistant")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
@@ -244,6 +246,27 @@ impl List<'_, '_, '_> {
             self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail =
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
+    }
+    fn two_buttons(&mut self, title: &str, sub: &str, a: (&str, Act), b: (&str, Act)) {
+        let [wa, wb] = [a.0, b.0].map(|t| self.ui.p.measure(t, 13.0, 600) + 32.0);
+        let Some(q) = self.row(title, sub, wa + wb + 8.0) else { return };
+        for ((label, act), x, w) in [(a, q.right() - wb - 8.0 - wa, wa), (b, q.right() - wb, wb)] {
+            self.ui.button(rect(x, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail = title.into();
+        }
+    }
+    /// The field for the key of the AI, which shows dots until somebody wants to see it.
+    fn key(&mut self, title: &str, sub: &str) {
+        let most = (self.a.w - 2.0 * ROW_PAD) * 0.5;
+        let Some(q) = self.row(title, sub, most) else { return };
+        let mut r = rect(q.right() - most, q.cy() - 17.0, most, 34.0);
+        let (st, save) = (self.ui.st, tr("Save"));
+        let w = self.ui.p.measure(save, 13.0, 600) + 32.0;
+        self.ui.button(r.cut_right(w), None, save, Kind::Primary, Act::Submit(Field::AiKey)).detail = title.into();
+        r.cut_right(4.0);
+        let show = st.assistant.show;
+        self.ui.icon_button(r.cut_right(34.0), if show { g::HIDE } else { g::SEE }, tr("Show the key"), Act::ShowKey).role = Role::Toggle(show);
+        r.cut_right(4.0);
+        self.ui.field(r, Field::AiKey, title, None, 13.0);
     }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
@@ -487,6 +510,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
+        Page::Assistant => &["assistant.service", "assistant.address", "assistant.model"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.not_from", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -523,6 +547,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Alerts => alerts(l),
         Page::Keys => keys(l),
         Page::Ai => ai(l),
+        Page::Assistant => assistant(l),
         Page::Feeds => feeds(l),
         Page::Privacy => privacy(l),
         Page::About => about(l),
@@ -1366,6 +1391,80 @@ fn ai(l: &mut List) {
     l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
 }
 
+/// What is sent and to whom.
+fn key_stays() -> &'static str {
+    tr("The key stays on this computer, encrypted for your Windows account, and is sent only to the service you chose. What you ask goes to that service, which may charge you for it.")
+}
+fn assistant(l: &mut List) {
+    let st = l.ui.st;
+    let (cfg, now) = (&st.cfg.assistant, &st.assistant);
+    l.section(tr("Service"));
+    let name = |s| match s {
+        Service::OpenAi => "OpenAI",
+        Service::Gemini => "Google Gemini",
+        Service::Claude => "Claude",
+        Service::Other => tr("Another service"),
+    };
+    // A key that nobody sees any more would be a bad surprise, so it goes with its service.
+    let kept = now.tail.is_some() || now.again;
+    let choose = |s| if kept && s != cfg.service { Act::Open(What::Menu(Menu::ForgetKey(Some(s)))) } else { Act::AiService(s) };
+    let about = if cfg.service == Service::Other { tr("One that speaks like OpenAI, such as Ollama") } else { "" };
+    l.choose(tr("Service"), about, &Service::ALL.map(|s| (name(s).to_string(), s == cfg.service, choose(s))));
+    if cfg.service == Service::Other {
+        // Where it really goes, as it may be written in many ways.
+        let to = base(cfg.service, &cfg.address);
+        l.warn = to.is_err() && !cfg.address.is_empty();
+        l.field(tr("Address"), to.as_deref().unwrap_or(tr("Only https:// addresses work, or one on this computer")), Field::AiAddress, "http://localhost:11434");
+    }
+    let dots = format!("••••{}", now.tail.as_deref().unwrap_or(""));
+    if now.tail.is_some() && !now.again && !now.replacing {
+        l.two_buttons(
+            tr("API key"),
+            &if now.kept { dots } else { format!("{dots} · {}", tr("Stays only until Smooth ends")) },
+            (tr("Replace"), Act::ReplaceKey),
+            (tr("Forget"), Act::Open(What::Menu(Menu::ForgetKey(None)))),
+        );
+    } else {
+        l.warn = now.wrong;
+        let sub = if now.wrong {
+            tr("This does not look like a key. Copy it again")
+        } else if now.again {
+            tr("Paste your key again")
+        } else if cfg.service == Service::Other {
+            tr("Only needed if the service asks for one")
+        } else {
+            ""
+        };
+        l.key(tr("API key"), sub);
+        // One that does not belong to this address, or that Windows cannot open any more.
+        if now.again {
+            l.button(&dots, "", tr("Forget"), Act::Open(What::Menu(Menu::ForgetKey(None))));
+        }
+    }
+    if now.ready {
+        let (said, wrong) = match &now.tried {
+            _ if now.trying => (tr("Connecting…"), None),
+            None => (tr("Asks only for the list of models"), None),
+            Some(Ok(())) => (tr("The service answers"), None),
+            Some(Err(e)) => (e.fault.text(), Some(e.said.as_str())),
+        };
+        l.warn = wrong.is_some();
+        l.button(tr("Test"), said, if now.trying { tr("Cancel") } else { tr("Test") }, Act::TryKey);
+        if let Some(said) = wrong.filter(|s| !s.is_empty()) {
+            l.note(said);
+        }
+    }
+    l.section(tr("Model"));
+    if !now.models.is_empty() {
+        let label = now.models.iter().find(|m| m.id == cfg.model).map_or(tr("Choose"), |m| &m.name);
+        let widest = now.models.iter().map(|m| l.ui.p.measure(&m.name, 13.0, 600)).fold(0.0, f32::max);
+        l.select(tr("Model"), "", label, widest, Menu::Model);
+    }
+    // The list is not always there, and not every model is on it.
+    l.field(tr("Model"), "", Field::AiModel, "");
+    l.note(key_stays());
+}
+
 fn feeds(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -1425,6 +1524,9 @@ fn privacy(l: &mut List) {
     l.section(tr("What goes online"));
     l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
     l.note(tr("Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once."));
+    if st.assistant.ready {
+        l.note(key_stays());
+    }
     l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
     l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too"), tr("Save…"), Act::KeepSettings);
     l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Load…"), Act::LoadSettings);

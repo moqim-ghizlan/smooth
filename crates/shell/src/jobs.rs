@@ -51,6 +51,10 @@ pub enum Msg {
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
+    /// A piece of the answer of an AI.
+    Ai(u64, smooth_core::ai::Event),
+    /// The models of the service, or why there are none.
+    AiModels(u64, std::result::Result<Vec<smooth_core::ai::Model>, smooth_core::ai::Failure>),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     /// Recordings of the song with that key; `None` if nobody answered.
