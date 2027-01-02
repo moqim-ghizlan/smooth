@@ -198,6 +198,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.push(i(g::TASK_VIEW, tr("Workspaces"), Act::Open(What::Workspaces)));
             // What runs, and may be forgotten about.
             v.extend(st.runs.iter().filter(|l| l.alive()).map(|l| i(NONE, &pair(&l.workspace.name, super::runs::summary(l)), Act::Open(What::Run(l.workspace.id)))));
+            if st.commanded().next().is_some() {
+                v.push(bad(g::STOP, tr("Stop all that the AI has started"), Act::Chat(crate::chat::Do::HaltAll)));
+            }
             v.extend([
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),

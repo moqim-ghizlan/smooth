@@ -513,7 +513,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
-        Page::Assistant => &["assistant.service", "assistant.address", "assistant.model", "assistant.workspaces", "chat.new_after", "chat.keep"],
+        Page::Assistant => &["assistant.service", "assistant.address", "assistant.model", "assistant.workspaces", "assistant.commands", "chat.new_after", "chat.keep"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.not_from", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -1504,6 +1504,13 @@ fn chats(l: &mut List) {
     l.toggle(tr("The AI may manage my workspaces"), tr("It sees their names, folders and commands. Creating, changing and deleting always need your click"), cfg.assistant.workspaces, |c| {
         c.assistant.workspaces ^= true
     });
+    let raised = cfg.assistant.commands && !st.offers().commands;
+    let about = if raised {
+        tr("Not while Smooth runs as administrator")
+    } else {
+        tr("Each one waits for your click. What it writes is sent to the service, and Smooth cannot tell whether a command is harmless")
+    };
+    l.toggle(tr("The AI may propose commands"), about, cfg.assistant.commands, |c| c.assistant.commands ^= true);
     // Where Windows cannot encrypt, nothing is written down, whatever is chosen.
     let passing = st.assistant.tail.is_some() && !st.assistant.kept || st.chat.passing && cfg.chat.keep != KeepChats::Not;
     l.pick(

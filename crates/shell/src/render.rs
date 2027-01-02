@@ -203,7 +203,7 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
             end(c, CODE, Event::End(Why::Done));
             st.chat.note = Some(Note::Cut);
         }
-        "chat-create" | "chat-change" | "chat-end" | "chat-done" | "chat-plain" => {
+        "chat-create" | "chat-change" | "chat-end" | "chat-done" | "chat-plain" | "chat-command" | "chat-commands" => {
             use smooth_core::chat::{Piece, Said};
             use smooth_core::deeds::{Card, Deal, Deed, Stand, Undo};
             use smooth_core::runs::{Live, News, Program};
@@ -230,13 +230,28 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
                 now.steps.remove(1);
                 now.steps[1].folder = Some("web".into());
             }
-            let deed = |no, deal, stand| Deed { no, call: None, deal, name: "Shop".into(), id: 1, stand, card: None, undo: None, at: now_at };
-            let card = |deal, was: Option<&Workspace>, now: Option<&Workspace>| Some(Box::new(Card { deal, was: was.cloned(), now: now.cloned() }));
+            let deed = |no, deal, stand| Deed { no, call: None, deal, name: "Shop".into(), id: 1, stand, card: None, undo: None, report: None, at: now_at };
+            let card = |deal, was: Option<&Workspace>, now: Option<&Workspace>| Some(Box::new(Card { deal, was: was.cloned(), now: now.cloned(), ..Default::default() }));
+            let command = |no, line: &str, stand| {
+                let c = smooth_core::ai::commands::Command {
+                    line: line.into(),
+                    folder: r"C:\Projects\shop".into(),
+                    shell: Default::default(),
+                    shown: false,
+                    lasts: false,
+                    why: "Start again from a clean folder".into(),
+                };
+                let warnings = smooth_core::ai::commands::check(&c).unwrap_or_default();
+                let card = (stand == Stand::Waiting).then(|| Box::new(Card { deal: Deal::Command, command: Some(c), warnings, ..Default::default() }));
+                Deed { name: line.into(), card, report: Some("It ended with the code 1 after 4 s. It has written:\n2 passed\n1 failed: the basket is empty".into()), ..deed(no, Deal::Command, stand) }
+            };
             st.workspaces = serde_json::from_value(serde_json::json!([was])).ok()?;
             let kept = st.workspaces.by_id(1)?.clone();
             let deeds = match name {
                 "chat-create" => vec![Deed { card: card(Deal::Create, None, Some(&now)), ..deed(1, Deal::Create, Stand::Waiting) }],
                 "chat-change" => vec![deed(1, Deal::Read, Stand::Done), Deed { card: card(Deal::Change, Some(&was), Some(&now)), ..deed(2, Deal::Change, Stand::Waiting) }],
+                "chat-command" => vec![command(1, "Remove-Item node_modules -Recurse -Force\nnpm install", Stand::Waiting)],
+                "chat-commands" => vec![command(1, "npm test", Stand::Failed), command(2, "git status", Stand::Done), command(3, "git push --force", Stand::Refused)],
                 "chat-end" => vec![deed(1, Deal::Status, Stand::Done), Deed { card: card(Deal::Force, Some(&was), None), ..deed(2, Deal::Force, Stand::Waiting) }],
                 _ => vec![
                     Deed { undo: Some(Box::new(Undo { was: None, now: Some(kept.clone()) })), ..deed(1, Deal::Create, Stand::Done) },
@@ -257,6 +272,9 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
             (chat.turns, chat.title) = (vec![Said::new(Who::User, vec![Piece::Text("Set up my shop".into())], now_at), Said::new(Who::Model, parts, now_at)], "Set up my shop".into());
             all.put(chat);
             st.chat.ripe = st.chat.card();
+            if name == "chat-commands" {
+                st.chat.unfolded.insert((st.chat.all.shown().id, 1));
+            }
         }
         "chat-list" | "menu-chat" | "menu-chats" => {
             st.chat.list = true;

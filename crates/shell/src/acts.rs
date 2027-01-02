@@ -500,7 +500,10 @@ impl App {
             Act::RenameWorkspace(name) => self.rename_workspace(name),
             Act::ForgetWorkspace(name) => self.forget_workspace(&name),
             Act::RunWorkspace(id, again) => self.run_workspace(id, again),
-            Act::Wish(id, w) => self.wish(id, w),
+            Act::Wish(id, w) => {
+                self.command_by_hand(id);
+                self.wish(id, w)
+            }
             Act::Written(id, step) => self.show_output(id, step),
             Act::LoadWorkspace => self.load_workspace(),
             Act::AllowWorkspace => self.allow_workspace(),

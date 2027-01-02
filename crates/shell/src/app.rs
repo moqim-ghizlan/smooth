@@ -139,6 +139,8 @@ pub enum Tick {
     ChatSave,
     /// What is on a card was there long enough to be seen.
     ChatCard,
+    /// A command of an AI has been running for a while.
+    Commands,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// Does a banner that was put away have to come back?
@@ -1139,6 +1141,7 @@ impl App {
             Tick::Chat => self.dirty |= topic::CHAT,
             Tick::ChatSave => self.save_chats(),
             Tick::ChatCard => self.card_ripe(),
+            Tick::Commands => self.watch_commands(),
             Tick::Land => self.land(),
             Tick::Banner => {
                 if self.banner.missed() {

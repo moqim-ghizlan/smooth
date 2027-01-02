@@ -424,6 +424,16 @@ impl Chats {
         self.unseen.take_if(|u| *u == id);
         true
     }
+    /// Gets one from its file without showing it: something has become of a command in it.
+    pub fn bring(&mut self, id: u64, read: impl FnOnce(u64) -> Option<Chat>) -> bool {
+        if !self.open.contains_key(&id) {
+            let Some(mut c) = read(id).filter(|c| !c.is_empty() && self.index.get(id).is_some()) else { return false };
+            c.id = id;
+            c.settle();
+            self.open.insert(id, c);
+        }
+        true
+    }
     /// The panel opens: the same conversation as before, or a new one. One that cannot be read any more is as good as gone.
     pub fn arrive(&mut self, now: i64, session: &str, wait: Option<i64>, read: impl FnOnce(u64) -> Option<Chat>) {
         let left = self.index.left.clone();

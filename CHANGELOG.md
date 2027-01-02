@@ -32,6 +32,10 @@ those who use Smooth: what they will notice, in plain words.
   delete or force to end is shown to you first, with every command in full, and happens only after your click; most of it can be undone. Each thing it does leaves a line in the conversation. Passwords found in commands are not sent.
   `start shop` in the chat works without asking the AI.
 
+- The AI can propose commands if you switch that on under *Settings → Assistant*: "run the tests and tell me what is wrong". You see every command in full and nothing runs before your click, in the background or in a window.
+  What deletes files, talks to the internet and the like is marked and takes a second click, but Smooth cannot tell whether a command is harmless: refuse what you do not understand. What a command writes is sent to the service
+  you chose, without what looks like a password. *Stop all that the AI has started* is in the menu of the bar.
+
 ### QR codes
 
 - Read the QR code in a picture or a screenshot, without your phone: from the card of a screenshot, or from the menu of a picture under Win+V. What it

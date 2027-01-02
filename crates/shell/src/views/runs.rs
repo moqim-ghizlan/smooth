@@ -21,6 +21,10 @@ const LARGE: u64 = 100 << 20;
 /// What is said above the steps that somebody has to read.
 const ASKS: f32 = 40.0;
 
+/// An AI has proposed it. What runs once more would have to be asked for once more.
+fn command(id: u64) -> bool {
+    smooth_core::ai::commands::whose(id).is_some()
+}
 /// What kind of step it is.
 pub fn sign(s: &Step) -> char {
     match &s.what {
@@ -97,7 +101,7 @@ pub fn draw(ui: &mut Ui, id: u64) {
         last(tr("End"), Kind::Primary, Act::Open(What::Menu(Menu::EndRun(id))));
     } else if l.alive() {
         last(tr("Stop"), Kind::Primary, Act::Wish(id, Wish::Stop));
-    } else {
+    } else if !command(id) {
         last(tr("Start"), Kind::Primary, Act::RunWorkspace(id, true));
     }
     if l.stages.iter().any(|s| s.window.is_some()) {
@@ -123,11 +127,11 @@ pub fn body(ui: &mut Ui, id: u64) {
         if g.program.is_some() {
             if g.state != Stands::Stopping || g.resists {
                 tool(ui, g::STOP, tr("Stop"), Act::Wish(id, Wish::StopOne(s.id)));
-                if s.what.lasts() {
+                if s.what.lasts() && !command(id) {
                     tool(ui, g::RESTART, tr("Restart"), Act::Wish(id, Wish::Again(s.id)));
                 }
             }
-        } else if matches!(g.state, Stands::Failed(_) | Stands::Stopped) {
+        } else if matches!(g.state, Stands::Failed(_) | Stands::Stopped) && !command(id) {
             tool(ui, g::RESTART, tr("Try again"), Act::Wish(id, Wish::Again(s.id)));
         }
         if l.skippable(s.id) {

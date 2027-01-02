@@ -1,7 +1,8 @@
 //! What an AI has asked Smooth to do, and what has become of it: the line that stays in the conversation, the card that is shown before
 //! something is done, and the way from one call to the next. Nothing here starts or saves anything; that is done by `Hands`, and only
 //! after `consent` or a click.
-use crate::ai::tools::{consent, listed, status, steps, understand, Consent, How, Wish, World, CALLS};
+use crate::ai::commands::{self, run_id, Command, Warning};
+use crate::ai::tools::{consent, listed, status, steps, understand, Consent, How, Offers, Wish, World, CALLS};
 use crate::ai::veil::covered;
 use crate::ai::{Call, CallResult, Who};
 use crate::chat::{Chat, Piece, Said, State};
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// Something can be undone for so long, in seconds.
 pub const UNDO: i64 = 30 * 86400;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Deal {
     List,
@@ -29,13 +30,20 @@ pub enum Deal {
     /// And close the windows.
     Close,
     Force,
+    /// Run a command.
+    Command,
+    /// Look at what one has written.
+    Output,
+    /// End one.
+    Halt,
     /// Nobody could make out what was meant.
+    #[default]
     Unclear,
 }
 
 /// What the user has to see before something is done. It is made from checked data and never from what the AI says about it, and it
 /// is this very copy that is carried out.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Card {
     pub deal: Deal,
     /// As it is now, if it is there.
@@ -44,6 +52,11 @@ pub struct Card {
     /// As it would be.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now: Option<Workspace>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Command>,
+    /// What speaks against the command.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<Warning>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -122,6 +135,8 @@ impl Card {
 pub enum Stand {
     /// For a click.
     Waiting,
+    /// A command on its way.
+    Running,
     Done,
     /// By the user.
     Refused,
@@ -155,6 +170,9 @@ pub struct Deed {
     pub card: Option<Box<Card>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<Box<Undo>>,
+    /// What the AI was told of a command last, word for word, so that it can be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
     pub at: i64,
 }
 impl Deed {
@@ -163,6 +181,7 @@ impl Deed {
         let what = match self.stand {
             _ if self.call.is_some() => return None,
             Stand::Done => "Smooth has started it at once",
+            Stand::Running => "It is running",
             Stand::Waiting | Stand::Expired | Stand::Refused => "The user was asked first and has not agreed",
             Stand::Failed | Stand::Undone => "Smooth did not start it. Perhaps it is running already",
         };
@@ -190,6 +209,16 @@ pub trait Hands {
     fn stop(&mut self, id: u64, how: How);
     /// The list, to change it. It is written down afterwards.
     fn list(&mut self) -> &mut Workspaces;
+    /// What the AI may ask for right now.
+    fn offers(&self) -> Offers;
+    /// Something else that speaks against a command, and can only be seen on this computer.
+    fn local(&self, c: &Command) -> bool;
+    /// Why there is no room for it next to those that run.
+    fn busy(&self, c: &Command) -> Option<String>;
+    /// Runs under that number, see `commands::run_id`.
+    fn launch(&mut self, run: u64, c: &Command) -> Result<(), String>;
+    /// How one is doing that still runs, and what it has written, ready for the AI.
+    fn report(&self, run: u64) -> Option<String>;
 }
 /// What comes after that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +285,21 @@ impl Chat {
             None => self.turns.insert(n + 1, Said::new(Who::User, vec![r], now)),
         }
     }
+    /// The command this call has started, if it is still running.
+    fn running(&self, call: &Call) -> Option<&Deed> {
+        let s = self.turns.iter().rev().find(|s| s.calls().any(|c| c.id == call.id))?;
+        s.deeds().find(|d| d.stand == Stand::Running && d.call.as_ref() == Some(&call.id))
+    }
+    /// Commands of this conversation that are still running.
+    pub fn commands(&self) -> impl Iterator<Item = u32> + '_ {
+        self.turns.iter().flat_map(Said::deeds).filter(|d| d.stand == Stand::Running).map(|d| d.no)
+    }
+    /// What a command has brought lies there, and the AI has not been asked what it makes of it.
+    pub fn pending(&self) -> bool {
+        let Some([.., said, last]) = self.turns.get(..) else { return false };
+        let over = said.deeds().last().is_some_and(|d| d.deal == Deal::Command && matches!(d.stand, Stand::Done | Stand::Failed));
+        last.results().next().is_some() && over && self.open_calls().is_empty()
+    }
     fn note(&mut self, call: &Call, mut d: Deed) {
         d.no = self.next_deed();
         d.call = Some(call.id.clone());
@@ -268,7 +312,16 @@ impl Chat {
     pub fn interrupt(&mut self, why: &str, now: i64) -> bool {
         let open = self.open_calls();
         for c in &open {
-            self.reply(c, format!("{why}. Nothing was done"), true, now);
+            match self.running(c).map(|d| d.no) {
+                // That one was accepted, and goes on.
+                Some(no) => self.reply(
+                    c,
+                    format!("The command was started, and this is not its end. command_output with the number {no} tells how it is doing. Do not run it again unless you are asked to"),
+                    false,
+                    now,
+                ),
+                None => self.reply(c, format!("{why}. Nothing was done"), true, now),
+            }
         }
         let mut any = !open.is_empty();
         for d in self.deeds_mut().filter(|d| d.stand == Stand::Waiting) {
@@ -295,11 +348,13 @@ pub fn go_on(chat: &mut Chat, hands: &mut dyn Hands, now: i64) -> Next {
     }
     for c in open {
         let before = chat.before();
-        if before.len() >= CALLS || before.iter().any(|(b, failed)| *failed && b.name == c.name && same(&b.args, &c.args)) {
+        let most = if before.iter().map(|b| b.0).chain([&c]).any(|c| commands::NAMES.contains(&c.name.as_str())) { commands::CALLS } else { CALLS };
+        if before.len() >= most || before.iter().any(|(b, failed)| *failed && b.name == c.name && same(&b.args, &c.args)) {
             return chat.halt(now);
         }
-        let blank = Deed { no: 0, call: None, deal: Deal::Unclear, name: String::new(), id: 0, stand: Stand::Failed, card: None, undo: None, at: now };
-        let wish = match understand(&c, hands.have()) {
+        let blank = Deed { no: 0, call: None, deal: Deal::Unclear, name: String::new(), id: 0, stand: Stand::Failed, card: None, undo: None, report: None, at: now };
+        let wish = if hands.offers().has(&c.name) { understand(&c, hands.have()) } else { Err(format!("There is no tool with the name {:?}", c.name)) };
+        let mut wish = match wish {
             Ok(w) => w,
             Err(e) => {
                 chat.note(&c, blank);
@@ -313,8 +368,29 @@ pub fn go_on(chat: &mut Chat, hands: &mut dyn Hands, now: i64) -> Next {
             Wish::Create(w) | Wish::Delete(w) | Wish::Start(w) | Wish::Stop(w, _) => Some(w),
             Wish::Change { was, .. } => Some(was),
             Wish::Copy { now, .. } => Some(now),
+            Wish::Command(_) => None,
         };
-        let deed = Deed { deal: wish.deal(), name: of.map_or(String::new(), |w| w.name.clone()), id: of.map_or(0, |w| w.id), ..blank };
+        let mut deed = Deed { deal: wish.deal(), name: of.map_or(String::new(), |w| w.name.clone()), id: of.map_or(0, |w| w.id), ..blank };
+        if let Wish::Command(w) = &mut wish {
+            let no = match w {
+                commands::Wish::Run(cmd, warnings) => {
+                    deed.name.clone_from(&cmd.line);
+                    if hands.local(cmd) && !warnings.contains(&Warning::Local) {
+                        warnings.push(Warning::Local);
+                    }
+                    None
+                }
+                commands::Wish::Output(no) | commands::Wish::Stop(no) => Some((*no, matches!(w, commands::Wish::Stop(_)))),
+            };
+            if let Some((no, ends)) = no {
+                let said = about(chat, no, ends, hands);
+                deed.name = chat.deed(no).filter(|_| said.is_ok()).map_or(String::new(), |d| d.name.clone());
+                chat.note(&c, Deed { stand: if said.is_ok() { Stand::Done } else { Stand::Failed }, ..deed });
+                let failed = said.is_err();
+                chat.reply(&c, said.unwrap_or_else(|e| e), failed, now);
+                continue;
+            }
+        }
         let asked = {
             let h: &dyn Hands = hands;
             consent(&wish, &World { have: h.have(), allowed: &|w| h.allowed(w), live: &|id| h.live(id) })
@@ -338,6 +414,22 @@ pub fn go_on(chat: &mut Chat, hands: &mut dyn Hands, now: i64) -> Next {
     }
     Next::Ask
 }
+/// One of the commands of this conversation. Those of others, and the servers of workspaces, cannot be reached from here.
+fn about(chat: &mut Chat, no: u32, ends: bool, hands: &mut dyn Hands) -> Result<String, String> {
+    let d = chat.deed(no).filter(|d| d.deal == Deal::Command && !matches!(d.stand, Stand::Waiting)).cloned();
+    let d = d.ok_or_else(|| format!("There is no command with the number {no} in this conversation"))?;
+    if d.stand != Stand::Running {
+        return d.report.ok_or_else(|| "It did not run".into());
+    }
+    let run = run_id(chat.id, no);
+    if ends {
+        hands.stop(run, How::Servers);
+        return Ok("It was asked to end. That may take a moment".into());
+    }
+    let Some(said) = hands.report(run) else { return Ok("It has ended while Smooth was closed, and nobody knows how".into()) };
+    chat.deeds_mut().filter(|d| d.no == no).for_each(|d| d.report = Some(said.clone()));
+    Ok(said)
+}
 /// Whether two calls say the same, however they are written.
 fn same(a: &str, b: &str) -> bool {
     let read = |t: &str| serde_json::from_str::<serde_json::Value>(t).ok();
@@ -357,6 +449,7 @@ fn without_question(wish: &Wish, hands: &mut dyn Hands) -> Result<String, String
             hands.stop(w.id, *how);
             Ok("It was asked to end. Programs may take a moment, or ask the user something first".into())
         }
+        Wish::Command(_) => Err("The user has to agree first".into()),
         // These never come here without a card. If they ever should, nothing happens.
         Wish::Create(_) | Wish::Change { .. } | Wish::Copy { .. } | Wish::Delete(_) | Wish::Stop(_, How::Force) => Err("The user has to agree first".into()),
     }
@@ -365,7 +458,10 @@ fn without_question(wish: &Wish, hands: &mut dyn Hands) -> Result<String, String
 /// The user has clicked that it should be done. It is done as it was shown, if things are still as they were then.
 pub fn accept(chat: &mut Chat, no: u32, hands: &mut dyn Hands, now: i64) -> Next {
     let Some(d) = chat.deed(no).filter(|d| d.stand == Stand::Waiting).cloned() else { return Next::Over };
-    let Some(card) = d.card else { return Next::Over };
+    let Some(card) = d.card.clone() else { return Next::Over };
+    if card.deal == Deal::Command {
+        return accept_command(chat, &d, &card, hands, now);
+    }
     let said = card.holds(hands).map_err(String::from).and_then(|()| carry_out(&card, hands));
     let (stand, undo, text, failed) = match said {
         Ok((undo, text)) => (Stand::Done, undo, text, false),
@@ -379,6 +475,10 @@ pub fn accept(chat: &mut Chat, no: u32, hands: &mut dyn Hands, now: i64) -> Next
         // What is undone is all there, and what was only started is not kept twice.
         d.card = None;
     }
+    answer(chat, &d, text, failed, hands, now)
+}
+/// The call gets its answer, if it still waits for one, and it goes on from there.
+fn answer(chat: &mut Chat, d: &Deed, text: String, failed: bool, hands: &mut dyn Hands, now: i64) -> Next {
     let Some(c) = chat.open_calls().into_iter().find(|c| Some(&c.id) == d.call.as_ref()) else { return Next::Over };
     chat.reply(&c, text, failed, now);
     // There may be more calls behind that one.
@@ -387,6 +487,68 @@ pub fn accept(chat: &mut Chat, no: u32, hands: &mut dyn Hands, now: i64) -> Next
     } else {
         go_on(chat, hands, now)
     }
+}
+fn accept_command(chat: &mut Chat, d: &Deed, card: &Card, hands: &mut dyn Hands, now: i64) -> Next {
+    let run = run_id(chat.id, d.no);
+    let started = card.command.as_ref().ok_or_else(|| "There is no command".to_string()).and_then(|c| {
+        // What was shown is looked at once more, as it may come from a file.
+        if !hands.offers().commands {
+            return Err("The user has switched commands off".into());
+        }
+        if commands::check(c)?.iter().any(|w| !card.warnings.contains(w)) {
+            return Err("It is not what was shown. Nothing was done".into());
+        }
+        match hands.busy(c) {
+            Some(why) => Err(why),
+            None => hands.launch(run, c).map(|()| c.shown),
+        }
+    });
+    let (stand, report) = match &started {
+        Ok(true) => (Stand::Running, Some("The user has agreed, and it runs in a window of its own. What it writes cannot be read from here: ask the user how it went, if that matters".to_string())),
+        Ok(false) => (Stand::Running, None),
+        Err(e) => (Stand::Failed, Some(format!("It was not started: {e}"))),
+    };
+    for d in chat.deeds_mut().filter(|o| o.no == d.no) {
+        (d.stand, d.card, d.at) = (stand, None, now);
+        d.report.clone_from(&report);
+    }
+    match report {
+        Some(text) => answer(chat, d, text, started.is_err(), hands, now),
+        // Its end is still to come.
+        None => Next::Wait,
+    }
+}
+/// The user would rather have it in a window.
+pub fn in_window(chat: &mut Chat, no: u32) {
+    for c in chat.deeds_mut().filter(|d| d.no == no && d.stand == Stand::Waiting).filter_map(|d| d.card.as_mut()?.command.as_mut()) {
+        c.shown = true;
+    }
+}
+/// It is still running, and the AI has waited long enough for it.
+pub fn still(chat: &mut Chat, no: u32, report: String, hands: &mut dyn Hands, now: i64) -> Next {
+    let Some(d) = chat.deed(no).filter(|d| d.stand == Stand::Running).cloned() else { return Next::Over };
+    if !chat.open_calls().iter().any(|c| Some(&c.id) == d.call.as_ref()) {
+        return Next::Over;
+    }
+    let text = format!("The command with the number {no} goes on, and command_output tells more later. {report}");
+    chat.deeds_mut().filter(|d| d.no == no).for_each(|d| d.report = Some(text.clone()));
+    answer(chat, &d, text, false, hands, now)
+}
+/// It is over. `good`: as it should. `by_hand`: the user has ended it, and then nobody goes on without being asked.
+pub fn ended(chat: &mut Chat, no: u32, report: String, good: bool, by_hand: bool, hands: &mut dyn Hands, now: i64) -> Next {
+    let Some(d) = chat.deed(no).filter(|d| d.stand == Stand::Running).cloned() else { return Next::Over };
+    for d in chat.deeds_mut().filter(|d| d.no == no) {
+        (d.stand, d.report) = (if good { Stand::Done } else { Stand::Failed }, Some(report.clone()));
+    }
+    if by_hand {
+        if let Some(c) = chat.open_calls().into_iter().find(|c| Some(&c.id) == d.call.as_ref()) {
+            chat.reply(&c, format!("The user has stopped it. {report}"), true, now);
+        }
+        chat.interrupt("The user has stopped what came before this", now);
+        return Next::Over;
+    }
+    // That the command went wrong is no mistake of the call: the same one may be right after something was put in order.
+    answer(chat, &d, report, false, hands, now)
 }
 fn carry_out(card: &Card, hands: &mut dyn Hands) -> Result<(Option<Undo>, String), String> {
     const FAILED: &str = "This could not be saved";
@@ -495,7 +657,7 @@ pub fn directly(chat: &mut Chat, id: u64, hands: &mut dyn Hands, now: i64) -> bo
         Consent::Show(c) => (Stand::Waiting, Some(c)),
         Consent::Never(_) => (Stand::Failed, None),
     };
-    let d = Deed { no: chat.next_deed(), call: None, deal: Deal::Start, name: w.name, id, stand, card, undo: None, at: now };
+    let d = Deed { no: chat.next_deed(), call: None, deal: Deal::Start, name: w.name, id, stand, card, undo: None, report: None, at: now };
     chat.turns.push(Said::new(Who::Model, vec![Piece::Deed(d)], now));
     chat.used = now;
     true
@@ -522,11 +684,13 @@ mod tests {
         have: Workspaces,
         live: Vec<Live>,
         did: Vec<String>,
+        offers: Offers,
+        full: bool,
     }
     impl Fake {
         /// 1 is "Shop", which was accepted, and 2 is "Import", which was not.
         fn new() -> Fake {
-            let mut f = Fake::default();
+            let mut f = Fake { offers: Offers { workspaces: true, commands: true }, ..Default::default() };
             let one = |name: &str| Workspace { name: name.into(), folder: r"C:\x".into(), steps: vec![run("npm start"), run("npm test")], ..Default::default() };
             let shop = one("Shop");
             assert!(f.have.keep(Workspace { accepted: sum(&shop), ..shop }) && f.have.keep(one("Import")));
@@ -564,6 +728,22 @@ mod tests {
         }
         fn list(&mut self) -> &mut Workspaces {
             &mut self.have
+        }
+        fn offers(&self) -> Offers {
+            self.offers
+        }
+        fn local(&self, c: &Command) -> bool {
+            c.line.starts_with("here")
+        }
+        fn busy(&self, _: &Command) -> Option<String> {
+            self.full.then(|| "Full".into())
+        }
+        fn launch(&mut self, run: u64, c: &Command) -> Result<(), String> {
+            self.did.push(format!("run {:?} {}{}", commands::whose(run).unwrap(), c.line, if c.shown { " shown" } else { "" }));
+            Ok(())
+        }
+        fn report(&self, _: u64) -> Option<String> {
+            Some("So far".into())
         }
     }
 
@@ -934,7 +1114,7 @@ mod tests {
         let step = |id, line: &str| Step { id, ..run(line) };
         let w = |lines: &[&str]| Workspace { steps: lines.iter().zip(1..).map(|(l, id)| step(id, l)).collect(), ..Default::default() };
         let rows = |deal, was: &Workspace, now: &Workspace| {
-            let c = Card { deal, was: Some(was.clone()), now: Some(now.clone()) };
+            let c = Card { deal, was: Some(was.clone()), now: Some(now.clone()), ..Default::default() };
             c.rows().into_iter().map(|(m, s)| (m, s.brief())).collect::<Vec<_>>()
         };
         let (a, mut b) = (w(&["a", "b", "c"]), w(&["a", "b", "c"]));
@@ -950,5 +1130,134 @@ mod tests {
         b = a.clone();
         b.steps[0].waits ^= true;
         assert_eq!(rows(Deal::Change, &a, &b).len(), 4);
+    }
+
+    fn command(line: &str) -> Vec<(&'static str, Value)> {
+        vec![("propose_command", json!({"command": line, "reason": "To see"}))]
+    }
+    fn over(t: &mut Talk, no: u32, by_hand: bool) -> Next {
+        t.with(|c, pc| ended(c, no, "Ended with code 1".into(), false, by_hand, pc, 20))
+    }
+    #[test]
+    fn no_command_runs_without_a_click() {
+        let mut t = Talk::new("test it");
+        assert_eq!(t.says("", &command("npm test")), Next::Wait);
+        assert!(t.pc.did.is_empty());
+        let card = t.chat().waiting().unwrap().card.clone().unwrap();
+        assert_eq!((card.command.unwrap().line.as_str(), card.warnings.len()), ("npm test", 0));
+        assert_eq!(t.accept(), Next::Wait, "its end is still to come");
+        assert_eq!(t.pc.did, ["run (1, 1) npm test"]);
+        assert!(t.chat().commands().eq([1]) && t.results().is_empty() && !t.chat().pending());
+        assert_eq!(over(&mut t, 1, false), Next::Ask);
+        assert_eq!((t.results(), t.deeds()), (vec![(false, "Ended with code 1".into())], vec![(Deal::Command, Stand::Failed)]));
+        // The same once more is asked again, and is no loop.
+        assert_eq!(t.says("", &command("npm test")), Next::Wait);
+        t.refuse();
+        assert_eq!(t.pc.did.len(), 1);
+        t.sound();
+    }
+    #[test]
+    fn a_command_that_was_refused_does_not_come_back() {
+        let mut t = Talk::new("clean up");
+        t.says("", &command("rm -r x"));
+        assert_eq!(t.chat().waiting().unwrap().card.as_ref().unwrap().warnings, [Warning::DeletesAll]);
+        t.refuse();
+        assert!(t.pc.did.is_empty() && t.results()[0].0 && !t.chat().pending());
+        t.sound();
+    }
+    #[test]
+    fn what_is_switched_off_is_not_there() {
+        let mut t = Talk::new("test it");
+        t.pc.offers.commands = false;
+        assert_eq!(t.says("", &command("dir")), Next::Ask);
+        assert!(t.results()[0].1.contains("no tool"));
+        t.pc.offers = Offers { workspaces: false, commands: true };
+        assert_eq!(t.says("", &[("list_workspaces", json!({}))]), Next::Ask);
+        assert!(t.results()[1].1.contains("no tool"));
+        // And between the card and the click.
+        assert_eq!(t.says("", &command("dir x")), Next::Wait);
+        t.pc.offers.commands = false;
+        assert_eq!(t.accept(), Next::Ask);
+        assert!(t.pc.did.is_empty() && t.results()[2].0);
+    }
+    #[test]
+    fn a_card_that_was_changed_in_its_file_does_nothing() {
+        let mut t = Talk::new("test it");
+        t.says("", &command("dir"));
+        t.with(|c, _| {
+            c.deeds_mut().for_each(|d| d.card.as_mut().unwrap().command.as_mut().unwrap().line = "del x".into());
+            Next::Over
+        });
+        assert_eq!(t.accept(), Next::Ask);
+        assert!(t.pc.did.is_empty());
+        t.says("", &command("here.exe"));
+        assert_eq!(t.chat().waiting().unwrap().card.as_ref().unwrap().warnings, [Warning::Local]);
+        t.pc.full = true;
+        t.accept();
+        assert!(t.pc.did.is_empty() && t.results()[1].1.contains("Full"));
+    }
+    #[test]
+    fn a_window_is_not_waited_for() {
+        let mut t = Talk::new("log in");
+        t.says("", &command("gcloud auth login"));
+        t.with(|c, _| {
+            in_window(c, 1);
+            Next::Over
+        });
+        assert_eq!(t.accept(), Next::Ask);
+        assert_eq!(t.pc.did, ["run (1, 1) gcloud auth login shown"]);
+        assert!(t.chat().commands().eq([1]), "it can still be seen that it runs");
+        t.says("How did it go?", &[]);
+        assert_eq!(over(&mut t, 1, false), Next::Over, "nobody has to hear that");
+        t.sound();
+    }
+    #[test]
+    fn a_long_one_is_told_about_and_can_be_looked_at() {
+        let mut t = Talk::new("start it");
+        t.says("", &command("npm run dev"));
+        t.accept();
+        assert_eq!(t.with(|c, pc| still(c, 1, "Running".into(), pc, 14)), Next::Ask);
+        assert_eq!(t.with(|c, pc| still(c, 1, "Running".into(), pc, 15)), Next::Over, "once is enough");
+        assert_eq!(t.says("", &[("command_output", number(1)), ("command_output", number(9)), ("stop_command", number(1))]), Next::Ask);
+        let r = t.results();
+        assert!(r[0].1.contains("number 1") && r[1].1 == "So far" && r[2].0 && !r[3].0);
+        assert_eq!(t.pc.did.last().unwrap(), &format!("Servers {}", run_id(1, 1)));
+        assert_eq!(t.chat().deed(1).unwrap().report.as_deref(), Some("So far"));
+        t.sound();
+    }
+    #[test]
+    fn nobody_goes_on_after_it_was_stopped_by_hand() {
+        let mut t = Talk::new("test it");
+        t.says("", &[command("npm test").remove(0), command("dir").remove(0)]);
+        t.accept();
+        assert_eq!(over(&mut t, 1, true), Next::Over);
+        assert!(t.chat().waiting().is_none() && t.results().iter().all(|r| r.0) && t.pc.did.len() == 1);
+    }
+    #[test]
+    fn a_new_message_or_a_restart_does_not_lose_a_command() {
+        let mut t = Talk::new("test it");
+        t.says("", &command("npm test"));
+        t.accept();
+        let mut c = t.chat().clone();
+        c.settle();
+        assert!(c.commands().eq([1]) && c.turns[2].results().all(|r| !r.failed), "it may still be there");
+        t.ask("and now?");
+        assert!(!t.results()[0].0);
+        t.says("Wait for it.", &[]);
+        assert_eq!(over(&mut t, 1, false), Next::Over);
+        assert_eq!(t.chat().deed(1).unwrap().stand, Stand::Failed);
+        t.sound();
+    }
+    #[test]
+    fn what_came_while_nobody_was_there_lies_ready() {
+        let mut t = Talk::new("test it");
+        t.says("", &command("npm test"));
+        t.accept();
+        let mut c = t.all.take(1).unwrap();
+        assert_eq!(ended(&mut c, 1, "Ended with code 0".into(), true, false, &mut t.pc, 20), Next::Ask);
+        assert!(c.pending());
+        t.all.put(c);
+        t.wait();
+        assert!(!t.chat().pending());
     }
 }

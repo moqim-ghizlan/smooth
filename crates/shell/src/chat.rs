@@ -12,7 +12,8 @@ use crate::surface::Page as Sheet;
 use crate::views::chat::{written, Laid};
 use crate::views::topic;
 use smooth_compose::Bitmap;
-use smooth_core::ai::tools::{self, How};
+use smooth_core::ai::commands::{self, Command};
+use smooth_core::ai::tools::{self, How, Offers};
 use smooth_core::ai::{Event, Failure, Fault, Model};
 use smooth_core::chat::{self, number, room, weight, Chat, Chats, Heard, Hurdle, Index, Piece, Room, Said, DRAFT, PICTURES};
 use smooth_core::config::{Island, KeepChats};
@@ -20,17 +21,19 @@ use smooth_core::date::Date;
 use smooth_core::deeds::{self, Deal, Hands, Next};
 use smooth_core::edit::{Row, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::runs::{Live, Wish};
+use smooth_core::runs::{Live, State as Stands, Wish};
+use smooth_core::steps::{Shell, Step, What as Does};
 use smooth_core::store;
 use smooth_core::workspaces::{Workspace, Workspaces};
 use smooth_platform::clipboard::{self, Clip};
 use smooth_platform::image::{self, Pixels};
-use smooth_platform::{util, vault};
+use smooth_platform::{runs, util, vault, wins};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 pub const PANEL: What = What::Widget(Island::Chat);
@@ -73,6 +76,10 @@ pub struct Shown {
     pub copied: Option<(usize, Option<usize>)>,
     /// The card that has been there for a moment, by its conversation and number.
     pub ripe: Option<(u64, u32)>,
+    /// The card with something to look at twice, after the first click. It takes a second one.
+    pub sure: Option<(u64, u32)>,
+    /// The commands whose output can be read.
+    pub unfolded: BTreeSet<(u64, u32)>,
     /// The model that turned out to know no tools.
     pub plain: Option<String>,
     /// How far the field is scrolled.
@@ -112,6 +119,13 @@ pub enum Do {
     Refuse(u32),
     ByHand(u32),
     Undo(u32),
+    /// The command on the card is to run in a window.
+    InWindow(u32),
+    /// Show what a command has written, or hide it.
+    Unfold(u32),
+    /// End a command, or all that an AI has started.
+    Halt(u32),
+    HaltAll,
     /// Put the picture in that file next to what is being written.
     Take(String),
 }
@@ -146,8 +160,16 @@ impl State {
     }
     /// Whether the AI gets tools with a question.
     pub fn has_tools(&self) -> bool {
+        self.offers().any() && self.chat.plain.as_ref() != Some(&self.cfg.assistant.model)
+    }
+    /// What the switches say. What we start would have the rights of an administrator if we have them, so then there are no commands.
+    pub fn offers(&self) -> Offers {
         let cfg = &self.cfg.assistant;
-        cfg.workspaces && self.chat.plain.as_ref() != Some(&cfg.model)
+        Offers { workspaces: cfg.workspaces, commands: cfg.commands && !wins::raised() }
+    }
+    /// The commands of an AI that are running, by the numbers of their runs.
+    pub fn commanded(&self) -> impl Iterator<Item = &Live> {
+        self.runs.iter().filter(|l| l.alive() && commands::whose(l.workspace.id).is_some())
     }
     fn can_ask(&self) -> bool {
         self.assistant.ready && !self.cfg.assistant.model.is_empty() && self.chat.all.turn().is_none()
@@ -189,6 +211,24 @@ pub struct Talk {
     started: bool,
     /// The card whose moment is running.
     card: Option<(u64, u32)>,
+    /// The commands that are running, by the numbers of their runs.
+    commands: HashMap<u64, Timed>,
+}
+/// How long a command has been running, and what was done about it.
+struct Timed {
+    since: Instant,
+    /// The AI has heard that it goes on.
+    told: bool,
+    /// It took too long, and was asked to end, and then ended.
+    late: bool,
+    forced: bool,
+    /// The user has stopped it.
+    by_hand: bool,
+}
+impl Timed {
+    fn new() -> Timed {
+        Timed { since: Instant::now(), told: false, late: false, forced: false, by_hand: false }
+    }
 }
 
 /// Where a picture comes from.
@@ -249,9 +289,18 @@ pub fn left() -> bool {
     std::fs::read_dir(folder()).into_iter().flatten().flatten().any(|e| e.file_name().to_str().and_then(number).is_some_and(|n| n != DRAFT))
 }
 /// What the AI is told besides the question. Nothing about whoever asks, or the computer.
-fn system(today: Date, tools: bool) -> String {
+fn system(today: Date, has: Offers) -> String {
     // Without them it would only say that it cannot, and nobody would find out that there is a switch.
-    let role = if tools { tools::role().into() } else { tools::without(&[tr("Settings"), tr("Assistant"), tr("The AI may manage my workspaces")].join(" → ")) };
+    let switch = |s: &'static str| [tr("Settings"), tr("Assistant"), tr(s)].join(" → ");
+    let mut role = if has.workspaces { tools::role().to_string() } else { String::new() };
+    if has.commands {
+        role += commands::role();
+    } else {
+        if !has.workspaces {
+            role += &tools::without(&switch("The AI may manage my workspaces"));
+        }
+        role += &commands::without(&switch("The AI may propose commands"));
+    }
     format!("You answer in the small chat panel of a desktop. Answer briefly and in the language of the user. Simple Markdown is shown. Today is {:04}-{:02}-{:02}.{role}", today.y, today.m, today.d)
 }
 
@@ -289,7 +338,7 @@ impl App {
     fn chat_goes(&mut self) {
         self.cancel(Tick::Chat);
         self.cancel(Tick::ChatCard);
-        (self.st.chat.ripe, self.talk.card) = (None, None);
+        (self.st.chat.ripe, self.st.chat.sure, self.talk.card) = (None, None, None);
         // When it opens again, things may not be as they are on the card any more.
         if self.st.chat.all.expire(util::now()) {
             self.talk.chats.insert(self.st.chat.all.shown().id);
@@ -314,7 +363,7 @@ impl App {
         if !t.keeps {
             return;
         }
-        c.all.close_others(&t.chats.iter().chain(t.unwritten.keys()).copied().chain(t.pictures.iter().map(|k| k.0)).collect());
+        c.all.close_others(&t.chats.iter().chain(t.unwritten.keys()).copied().chain(t.pictures.iter().map(|k| k.0)).chain(t.commands.keys().filter_map(|r| Some(commands::whose(*r)?.0))).collect());
         let held = |k: &(u64, u32)| k.0 == DRAFT || c.all.get(k.0).is_some();
         t.bytes.retain(|k, _| held(k));
         c.looks.retain(|k, _| held(k));
@@ -551,6 +600,9 @@ impl App {
         }
     }
     fn forget_chat(&mut self, id: u64) {
+        // Nobody could see any more what they do.
+        self.halt(|of, _| of == id);
+        self.st.chat.unfolded.retain(|k| k.0 != id);
         if let Some(turn) = self.st.chat.all.forget(id, util::now()) {
             self.stop_ai(turn);
             self.cancel(Tick::Chat);
@@ -647,8 +699,9 @@ impl App {
         let (now, keeps) = (util::now(), self.talk.keeps);
         let Some(chat) = self.st.chat.all.get(id).cloned() else { return };
         self.talk.tools = self.st.has_tools();
-        let tools = if self.talk.tools { tools::all() } else { vec![] };
-        let system = system(self.st.today(), self.talk.tools);
+        let offers = if self.talk.tools { self.st.offers() } else { Offers::default() };
+        let tools = offers.tools();
+        let system = system(self.st.today(), offers);
         let held: HashMap<u32, Arc<[u8]>> = self.talk.bytes.iter().filter(|(k, _)| k.0 == id).map(|(k, b)| (k.1, b.clone())).collect();
         let picture = move |n| held.get(&n).cloned().or_else(|| keeps.then(|| read_picture(id, n)).flatten().map(Arc::from));
         let asked = self.ask_ai(move || chat.ask(system, tools, picture));
@@ -715,7 +768,7 @@ impl App {
                 self.st.chat.plain = Some(self.st.cfg.assistant.model.clone());
                 Next::Ask
             }
-            chat::State::Whole if self.talk.tools && self.st.cfg.assistant.workspaces => self.with_chat(id, deeds::go_on).unwrap_or(Next::Over),
+            chat::State::Whole if self.talk.tools && self.st.offers().any() => self.with_chat(id, deeds::go_on).unwrap_or(Next::Over),
             // Some make up a tool that nobody has offered, and somebody may have switched them off by now.
             _ => {
                 self.with_chat(id, |c, _, now| c.interrupt("There are no tools", now));
@@ -775,18 +828,31 @@ impl App {
             if self.talk.card.take().is_some() {
                 self.cancel(Tick::ChatCard);
             }
+        } else if self.st.chat.sure.is_some() && self.st.chat.sure != card {
+            (self.st.chat.sure, self.st.chat.ripe) = (None, None);
+            self.dirty |= topic::CHAT;
         } else if self.st.chat.ripe != card && self.talk.card != card {
             self.talk.card = card;
             self.later(Tick::ChatCard, RIPE);
         }
     }
     fn answer_card(&mut self, d: Do) {
-        let (Do::Accept(no) | Do::Refuse(no) | Do::ByHand(no)) = d else { return };
+        let (Do::Accept(no) | Do::Refuse(no) | Do::ByHand(no) | Do::InWindow(no)) = d else { return };
         // Whatever clicked, a mouse, a key or a screen reader.
         let Some((id, _)) = self.st.chat.ripe.filter(|r| r.1 == no && Some(*r) == self.st.chat.card()) else { return };
         self.st.chat.ripe = None;
+        let sure = self.st.chat.sure.take() == Some((id, no));
+        let careful = self.st.chat.all.get(id).and_then(|c| c.deed(no)?.card.as_ref()).is_some_and(|c| !c.warnings.is_empty());
+        if careful && !sure && matches!(d, Do::Accept(_) | Do::InWindow(_)) {
+            // The moment begins anew, and the buttons change places.
+            self.st.chat.sure = Some((id, no));
+            return;
+        }
+        if let Do::InWindow(_) = d {
+            self.with_chat(id, |c, _, _| deeds::in_window(c, no));
+        }
         match d {
-            Do::Accept(_) => match self.with_chat(id, |c, hands, now| deeds::accept(c, no, hands, now)) {
+            Do::Accept(_) | Do::InWindow(_) => match self.with_chat(id, |c, hands, now| deeds::accept(c, no, hands, now)) {
                 // Somebody may have switched the tools off while it was there.
                 Some(Next::Ask) if self.st.has_tools() => {
                     self.ask_in(id);
@@ -811,6 +877,143 @@ impl App {
         }
         self.save_chats();
     }
+
+    // The commands.
+
+    /// The user ends those.
+    fn halt(&mut self, which: impl Fn(u64, u32) -> bool) {
+        let all: Vec<u64> = self.st.commanded().map(|l| l.workspace.id).filter(|r| commands::whose(*r).is_some_and(|(id, no)| which(id, no))).collect();
+        for run in all {
+            self.talk.commands.entry(run).or_insert_with(Timed::new).by_hand = true;
+            self.wish(run, Wish::Stop);
+        }
+    }
+    /// Whoever ends it in its own panel has ended it, too.
+    pub fn command_by_hand(&mut self, run: u64) {
+        if let Some(t) = self.talk.commands.get_mut(&run) {
+            t.by_hand = true;
+        }
+    }
+    /// What a command has written, and how it is doing, as it is told to the AI.
+    fn said_of(&self, run: u64) -> Option<String> {
+        let l = self.st.live(run)?;
+        let (step, stage) = (l.workspace.steps.first()?, l.stages.first()?);
+        let secs = self.talk.commands.get(&run).map_or(0, |t| t.since.elapsed().as_secs());
+        if matches!(step.what, Does::Run { shown: true, .. }) {
+            return Some(format!("{} in a window of its own. What it has written was not read.", if l.alive() { "It runs" } else { "It ran" }));
+        }
+        // In English, whatever the user reads: it is the AI that has to understand it.
+        let how = match &stage.state {
+            Stands::Failed(smooth_core::runs::Why::Ended(Some(c))) => format!("It ended with the code {c}"),
+            Stands::Failed(smooth_core::runs::Why::NotStarted(e)) => return Some(format!("It could not be started: {e}")),
+            Stands::Done => "It ended with the code 0".into(),
+            _ if l.alive() => "It is still running".into(),
+            _ => "It has ended".into(),
+        };
+        let late = if self.talk.commands.get(&run).is_some_and(|t| t.late) { "Smooth has stopped it, as it took too long. " } else { "" };
+        let (start, end) = runs::ends(&crate::runs::out_of(run, 1));
+        Some(format!("{late}{}", commands::told(&how, secs, &commands::shortened(&start, &end))))
+    }
+    /// Whether the user has this conversation in front of them.
+    fn has_open(&self, id: u64) -> bool {
+        self.talk.open && !self.st.chat.list && self.st.chat.all.shown().id == id
+    }
+    /// What comes after there is news of a command. An AI never goes on by itself while nobody is looking.
+    fn command_next(&mut self, id: u64, next: Next) {
+        match next {
+            Next::Ask if self.has_open(id) && self.st.has_tools() && self.st.chat.all.turn().is_none() => {
+                self.ask_in(id);
+                self.talk.down = true;
+            }
+            Next::Wait => self.card_came(id, self.has_open(id)),
+            _ => {}
+        }
+        self.save_chats();
+    }
+    fn bring_chat(&mut self, id: u64) -> bool {
+        self.load_chats();
+        let keeps = self.talk.keeps;
+        self.st.chat.all.bring(id, |id| keeps.then(|| read_chat(id)).flatten())
+    }
+    /// Nothing of it is running any more.
+    pub fn command_over(&mut self, run: u64) {
+        let Some((id, no)) = commands::whose(run) else { return };
+        if self.st.live(run).is_none_or(|l| l.alive()) {
+            return;
+        }
+        let report = self.said_of(run).unwrap_or_default();
+        let good = self.st.live(run).is_some_and(|l| l.failed().is_none());
+        let by_hand = self.talk.commands.remove(&run).is_some_and(|t| t.by_hand);
+        if self.bring_chat(id) {
+            let next = self.with_chat(id, |c, hands, now| deeds::ended(c, no, report, good, by_hand, hands, now)).unwrap_or(Next::Over);
+            self.command_next(id, next);
+            if !self.has_open(id) && !by_hand && next == Next::Ask && !self.quiet() && !smooth_platform::privacy::shared() {
+                let title = self.st.chat.all.index.get(id).map_or(String::new(), |h| h.title.clone());
+                self.say_long(tr(if good { "Finished" } else { "That did not work" }), &title, To::Chat(id));
+            }
+        }
+        if self.panel() != Some(&What::Run(run)) {
+            self.forget_run(run);
+        }
+        self.dirty |= topic::CHAT;
+    }
+    /// One that was found again after a start of ours.
+    pub fn command_found(&mut self, run: u64) {
+        if commands::whose(run).is_some() {
+            self.talk.commands.entry(run).or_insert_with(Timed::new);
+            self.watch_commands();
+        }
+    }
+    /// Whose time is over? Asked only when it is for one of them.
+    pub fn watch_commands(&mut self) {
+        const AFTER: u64 = 15;
+        let mut due: Vec<(u64, bool, u64)> = vec![];
+        let mut next: Option<Instant> = None;
+        for (run, t) in &self.talk.commands {
+            let Some(Does::Run { shown: false, lasts, .. }) = self.st.live(*run).filter(|l| l.alive()).and_then(|l| l.workspace.steps.first()).map(|s| &s.what) else { continue };
+            let secs = |n| t.since + Duration::from_secs(n);
+            let first = if *lasts { commands::SETTLES } else { commands::PATIENCE };
+            let when = if !t.told {
+                secs(first)
+            } else if *lasts || t.forced {
+                continue;
+            } else if !t.late {
+                secs(commands::MOST)
+            } else {
+                secs(commands::MOST + AFTER)
+            };
+            if when <= Instant::now() {
+                due.push((*run, t.told, u64::from(t.late)));
+            } else {
+                next = Some(next.map_or(when, |n| n.min(when)));
+            }
+        }
+        if let Some(when) = next {
+            self.at(Tick::Commands, when);
+        }
+        for (run, told, late) in due {
+            let Some(t) = self.talk.commands.get_mut(&run) else { continue };
+            if !told {
+                t.told = true;
+                self.still_running(run);
+            } else if late == 0 {
+                t.late = true;
+                self.wish(run, Wish::Stop);
+            } else {
+                // It was started for the AI alone, and it was said that it may not take longer.
+                t.forced = true;
+                self.wish(run, Wish::Force);
+            }
+            self.after(Tick::Commands, 100);
+        }
+    }
+    fn still_running(&mut self, run: u64) {
+        let (Some((id, no)), Some(report)) = (commands::whose(run), self.said_of(run)) else { return };
+        if self.bring_chat(id) {
+            let next = self.with_chat(id, |c, hands, now| deeds::still(c, no, report, hands, now)).unwrap_or(Next::Over);
+            self.command_next(id, next);
+        }
+    }
     /// Nothing more comes of the answer, and it must not look as if something did.
     pub fn end_chat(&mut self) {
         let here = self.talk.open && self.st.chat.all.busy_here();
@@ -828,7 +1031,7 @@ impl App {
 
     pub fn do_chat(&mut self, d: Do, at: At) {
         // The key may have gone since this was offered. Deleting works without one.
-        if !self.st.assistant.ready && !matches!(d, Do::ForgetAll) {
+        if !self.st.assistant.ready && !matches!(d, Do::ForgetAll | Do::HaltAll) {
             return;
         }
         self.dirty |= topic::CHAT | topic::EDIT;
@@ -890,7 +1093,21 @@ impl App {
                 }
             }
             Do::Edit => self.take_back(),
-            Do::Accept(_) | Do::Refuse(_) | Do::ByHand(_) => self.answer_card(d),
+            Do::Accept(_) | Do::Refuse(_) | Do::ByHand(_) | Do::InWindow(_) => self.answer_card(d),
+            Do::Unfold(no) => {
+                let key = (self.st.chat.all.shown().id, no);
+                if !self.st.chat.unfolded.remove(&key) {
+                    self.st.chat.unfolded.insert(key);
+                }
+            }
+            Do::Halt(no) => {
+                let id = self.st.chat.all.shown().id;
+                self.halt(|of, n| (of, n) == (id, no));
+            }
+            Do::HaltAll => {
+                self.end_chat();
+                self.halt(|_, _| true);
+            }
             Do::Undo(no) => {
                 let id = self.st.chat.all.shown().id;
                 let name = self.st.chat.all.shown().deed(no).map_or(String::new(), |d| d.name.clone());
@@ -1144,6 +1361,40 @@ impl Hands for App {
     fn list(&mut self) -> &mut Workspaces {
         &mut self.st.workspaces
     }
+    fn offers(&self) -> Offers {
+        self.st.offers()
+    }
+    fn local(&self, c: &Command) -> bool {
+        // PowerShell does not look there. Nobody waits for a folder on another computer.
+        let near = c.folder.as_bytes().get(1) == Some(&b':');
+        let ends = ["", ".exe", ".cmd", ".bat", ".com"];
+        c.shell == Shell::Cmd && near && commands::programs(c).iter().any(|p| ends.iter().any(|e| Path::new(&c.folder).join(format!("{p}{e}")).is_file()))
+    }
+    fn busy(&self, c: &Command) -> Option<String> {
+        let all = || self.st.commanded();
+        if all().count() >= commands::AT_ONCE {
+            return Some(format!("{} commands are running already. Wait for one, or stop one", commands::AT_ONCE));
+        }
+        // Two at once in the same place get in each other's way. A server is there for the others.
+        let same = |l: &&Live| l.workspace.folder.eq_ignore_ascii_case(&c.folder) && l.workspace.steps.iter().any(|s| !s.what.lasts());
+        let other = all().filter(same).find_map(|l| commands::whose(l.workspace.id));
+        other.filter(|_| !c.folder.is_empty() && !c.lasts).map(|(_, no)| format!("The command {no} is still working in this folder"))
+    }
+    fn launch(&mut self, run: u64, c: &Command) -> Result<(), String> {
+        if wins::raised() {
+            return Err("Smooth runs with the rights of an administrator".into());
+        }
+        let what = Does::Run { line: c.line.clone(), shell: c.shell, shown: c.shown, lasts: c.lasts };
+        let name: String = c.line.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+        let w = Workspace { id: run, name, folder: c.folder.clone(), steps: vec![Step { id: 1, ..Step::new(what) }], ..Default::default() };
+        self.talk.commands.insert(run, Timed::new());
+        self.begin_run(w);
+        self.after(Tick::Commands, 1000);
+        Ok(())
+    }
+    fn report(&self, run: u64) -> Option<String> {
+        self.said_of(run)
+    }
 }
 
 /// Windows counts in units of UTF-16, a field in characters.
@@ -1213,9 +1464,10 @@ mod tests {
     }
     #[test]
     fn a_question_says_nothing_about_whoever_asks() {
-        let s = system(Date { y: 2027, m: 1, d: 2 }, true);
-        let without = system(Date { y: 2027, m: 1, d: 2 }, false);
+        let of = |workspaces, commands| system(Date { y: 2027, m: 1, d: 2 }, Offers { workspaces, commands });
+        let (s, without) = (of(true, true), of(false, false));
         assert!(s.contains("2027-01-02") && without.contains(tr("The AI may manage my workspaces")), "without tools it knows where the switch is");
+        assert!([of(true, false), without.clone()].iter().all(|t| t.contains(tr("The AI may propose commands"))) && !s.contains(tr("The AI may propose commands")));
         for private in [util::user_name(), std::env::var("COMPUTERNAME").unwrap_or_default()] {
             assert!(private.len() < 4 || !s.contains(&private) && !without.contains(&private));
         }

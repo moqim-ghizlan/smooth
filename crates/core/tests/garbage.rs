@@ -475,3 +475,16 @@ fn deeds_from_a_file() {
         let _ = (c.size(), c.ask(String::new(), ai::tools::all(), |_| None));
     });
 }
+
+#[test]
+fn commands_of_an_ai() {
+    use ai::commands::{check, programs, shortened, Command};
+    use steps::Shell;
+    feed(&["cmd /c \"del /s `\"$(rm x)\" ^& %x%\" 2>&1 | % { ri $_ } > a.txt", "$x = 'a''b' ; & $x -enc {(", "git -C \\\\a\\b push -f\necho “a” –r"], |t| {
+        for shell in [Shell::PowerShell, Shell::Cmd] {
+            let c = Command { line: t.into(), folder: String::new(), shell, shown: false, lasts: false, why: String::new() };
+            drop((check(&c), programs(&c)));
+        }
+    });
+    feed(&["a\u{1b}[31mb\rc\nghp_a1B2c3D4e5a1B2c3D4e5a1B2c3D4e5a1B2c3D4e5\n"], |t| drop((shortened(t, ""), shortened(t, t))));
+}

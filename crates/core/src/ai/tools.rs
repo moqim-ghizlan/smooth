@@ -1,7 +1,7 @@
 //! What an AI may ask for about workspaces. It only asks: `understand` takes its words for what they are, data from outside, and
 //! `consent` says what has to be shown to the user first. All of what is allowed is decided in `consent`, and nowhere else.
 use super::veil::{covered, without_secrets, Plain, Veil};
-use super::{Call, Failure, Fault, Tool};
+use super::{commands, Call, Failure, Fault, Tool};
 use crate::deeds::{Card, Deal};
 use crate::runs::{Live, State, Why};
 use crate::scanned::hidden;
@@ -17,7 +17,32 @@ pub const CALLS: usize = 8;
 /// Nobody describes 30 steps with more than that.
 const LARGE: usize = 200_000;
 
-/// All tools there are. None of them runs a command, touches a file or the settings. The names say `propose` where nothing happens
+/// What is offered to an AI. Each has a switch of its own, and both are off at first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offers {
+    pub workspaces: bool,
+    pub commands: bool,
+}
+impl Offers {
+    pub fn any(self) -> bool {
+        self.workspaces || self.commands
+    }
+    pub fn has(self, tool: &str) -> bool {
+        if commands::NAMES.contains(&tool) {
+            self.commands
+        } else {
+            self.workspaces
+        }
+    }
+    pub fn tools(self) -> Vec<Tool> {
+        let mut out = if self.workspaces { all() } else { vec![] };
+        if self.commands {
+            out.extend(commands::all());
+        }
+        out
+    }
+}
+/// All tools for workspaces. None of them runs a command, touches a file or the settings. The names say `propose` where nothing happens
 /// before the user has agreed.
 pub fn all() -> Vec<Tool> {
     let object = |props: Value, needed: &[&str]| json!({"type": "object", "properties": props, "required": needed, "additionalProperties": false});
@@ -127,6 +152,7 @@ pub enum Wish {
     Delete(Workspace),
     Start(Workspace),
     Stop(Workspace, How),
+    Command(commands::Wish),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -149,6 +175,9 @@ impl Wish {
             Wish::Stop(_, How::Servers) => Deal::Stop,
             Wish::Stop(_, How::Everything) => Deal::Close,
             Wish::Stop(_, How::Force) => Deal::Force,
+            Wish::Command(commands::Wish::Run(..)) => Deal::Command,
+            Wish::Command(commands::Wish::Output(_)) => Deal::Output,
+            Wish::Command(commands::Wish::Stop(_)) => Deal::Halt,
         }
     }
 }
@@ -220,12 +249,19 @@ enum Edit {
 pub fn understand(call: &Call, have: &Workspaces) -> Result<Wish, String> {
     wish(call, have).map_err(|e| e.chars().take(300).collect())
 }
-fn wish(call: &Call, have: &Workspaces) -> Result<Wish, String> {
+/// What a call gives along.
+pub(super) fn arguments(call: &Call) -> Result<Value, String> {
     if call.args.len() > LARGE {
         return Err("This is too long".into());
     }
     let args = if call.args.trim().is_empty() { json!({}) } else { serde_json::from_str(&call.args).map_err(|e| format!("This is not JSON: {e}"))? };
-    let args = tidy(args);
+    Ok(tidy(args))
+}
+fn wish(call: &Call, have: &Workspaces) -> Result<Wish, String> {
+    if commands::NAMES.contains(&call.name.as_str()) {
+        return commands::understand(call).map(Wish::Command);
+    }
+    let args = arguments(call)?;
     Ok(match call.name.as_str() {
         "list_workspaces" => read::<Nothing>(args).map(|_| Wish::List)?,
         "read_workspace" => Wish::Read(one(have, read::<One>(args)?.number)?.id),
@@ -251,7 +287,7 @@ fn wish(call: &Call, have: &Workspaces) -> Result<Wish, String> {
         other => return Err(format!("There is no tool with the name {other:?}")),
     })
 }
-fn read<T: DeserializeOwned>(v: Value) -> Result<T, String> {
+pub(super) fn read<T: DeserializeOwned>(v: Value) -> Result<T, String> {
     // A list without names would be taken in the order of the fields.
     if !v.is_object() {
         return Err("An object with the names of the fields is needed".into());
@@ -475,7 +511,7 @@ pub enum Consent {
 /// The whole policy. Only looking, stopping, and starting what was accepted in exactly this form go without a question.
 pub fn consent(wish: &Wish, world: &World) -> Consent {
     let never = |why: &str| Consent::Never(why.into());
-    let show = |was: Option<&Workspace>, now: Option<&Workspace>| Consent::Show(Box::new(Card { deal: wish.deal(), was: was.cloned(), now: now.cloned() }));
+    let show = |was: Option<&Workspace>, now: Option<&Workspace>| Consent::Show(Box::new(Card { deal: wish.deal(), was: was.cloned(), now: now.cloned(), ..Default::default() }));
     let alive = |w: &Workspace| (world.live)(w.id).is_some_and(Live::alive);
     match wish {
         Wish::List | Wish::Read(_) | Wish::Status(_) => Consent::None,
@@ -491,6 +527,9 @@ pub fn consent(wish: &Wish, world: &World) -> Consent {
         Wish::Change { was, now } | Wish::Copy { was, now } => show(Some(was), Some(now)),
         Wish::Delete(w) if alive(w) => never("It is running. It has to be stopped first"),
         Wish::Delete(w) => show(Some(w), None),
+        // Always, whatever it is: also to read a file can give it away.
+        Wish::Command(commands::Wish::Run(c, w)) => Consent::Show(Box::new(Card { deal: Deal::Command, command: Some(c.clone()), warnings: w.clone(), ..Default::default() })),
+        Wish::Command(_) => Consent::None,
     }
 }
 

@@ -4,6 +4,7 @@ use crate::app::{file, App, Tick};
 use crate::jobs::{Link, Msg};
 use crate::state::*;
 use crate::views::topic;
+use smooth_core::ai::commands::whose;
 use smooth_core::i18n::{pair, tr};
 use smooth_core::ours::{Found as Which, Sign};
 use smooth_core::runs::{last_lines, Live, News, Program, State as Stands, Todo, Why, Window, Wish};
@@ -57,7 +58,7 @@ struct Target {
 /// What was written down about those that ran, as far as it is still there, with their programs.
 pub type Found = Vec<(Live, Vec<(u32, Arc<Run>)>)>;
 
-fn out_of(id: u64, step: u32) -> PathBuf {
+pub fn out_of(id: u64, step: u32) -> PathBuf {
     runs::dir().join(format!("{id}-{step}.txt"))
 }
 /// The sum of what it starts, for which somebody has to have said yes.
@@ -150,12 +151,16 @@ impl App {
         }
         // What the last time has written goes when each of them writes again.
         self.st.runs.retain(|l| l.workspace.id != id);
-        let (live, todo) = Live::begin(w);
-        self.st.runs.push(live);
         // A question in the chat would be gone with it.
         if !self.card_shown() {
             self.open(What::Run(id), None, None);
         }
+        self.begin_run(w);
+    }
+    pub fn begin_run(&mut self, w: Workspace) {
+        let id = w.id;
+        let (live, todo) = Live::begin(w);
+        self.st.runs.push(live);
         self.run_on(id, todo);
     }
     fn review(&mut self, workspace: Workspace, problems: Vec<(u32, Problem)>) {
@@ -228,7 +233,8 @@ impl App {
         let failed = |l: &Live| l.stages.iter().filter(|s| matches!(s.state, Stands::Failed(_))).count();
         let before = failed(l);
         let todo = l.heard(step, turn, news);
-        if failed(l) > before && self.panel() != Some(&What::Run(id)) {
+        let command = whose(id).is_some();
+        if failed(l) > before && !command && self.panel() != Some(&What::Run(id)) {
             let l = self.st.live(id).unwrap();
             let title = l.workspace.steps.iter().find(|s| s.id == step).map(|s| s.title()).unwrap_or_default();
             if let (name, Some(Stands::Failed(w))) = (l.workspace.name.clone(), l.stage(step).map(|s| &s.state)) {
@@ -237,6 +243,9 @@ impl App {
             }
         }
         self.run_on(id, todo);
+        if command {
+            self.command_over(id);
+        }
     }
     fn run_on(&mut self, id: u64, todo: Vec<Todo>) {
         for t in todo {
@@ -314,7 +323,7 @@ impl App {
                     if let Some(port) = free.into_iter().find(|p| runs::answers(*p)) {
                         return link.send(Msg::Run(at, News::Failed(Why::Taken(port, runs::holder(port).unwrap_or_default()))));
                     }
-                    match Run::start(&Order { line: &line, shell, folder: &folder, shown, out: &out_of(id, step) }) {
+                    match Run::start(&Order { line: &line, shell, folder: &folder, shown, alone: whose(id).is_some(), out: &out_of(id, step) }) {
                         Ok(run) => {
                             let run = Arc::new(run);
                             link.send(Msg::Running(at, run.clone()));
@@ -510,6 +519,7 @@ impl App {
                 util::thread("run", move || follow(&link, (id, step, turn), run, lasts));
             }
             self.st.runs.push(l);
+            self.command_found(id);
         }
         self.unsaved.running = true;
         self.after(Tick::Save, 400);

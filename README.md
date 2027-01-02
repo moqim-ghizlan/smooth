@@ -77,7 +77,7 @@ Tapping a text field calls the keyboard of Windows, and the bar and its panels m
 **A chat with an AI** comes with a key of your own for OpenAI, Google Gemini or Claude, or with a service on your computer such as Ollama. Without one there is no trace
 of it. Give the key under *Settings → Assistant*, and open the chat by its name in Start or from its island. Answers appear while they are written, pictures can be pasted or dropped, and a new
 conversation begins by itself when you come back after a while. The ones before are in the list. Files other than pictures cannot be sent yet.
-If you switch it on, the AI can also [look after your workspaces](#workspaces-and-the-ai).
+If you switch it on, the AI can also [look after your workspaces](#workspaces-and-the-ai) and [propose commands](#commands-and-the-ai).
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -249,7 +249,7 @@ else talks to the network only once you switch it on:
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
 | Assistant | your key, when you press *Test*, to the service you gave it for: OpenAI, Google, Anthropic or an address of your own. It answers with its list of models |
-| Chat | what you send, with the conversation and the pictures before it and today's date, to the same service. Nothing is sent before you press Send, and never your clipboard, your screen or your name. Only if the AI may manage your workspaces, it can also read their names, folders (often with your user name in them) and commands, with the passwords it finds in them left out, and whether they are running |
+| Chat | what you send, with the conversation and the pictures before it and today's date, to the same service. Nothing is sent before you press Send, and never your clipboard, your screen or your name. Only if the AI may manage your workspaces, it can also read their names, folders (often with your user name in them) and commands, with the passwords it finds in them left out, and whether they are running. Only if it may propose commands, what those you have accepted have written is sent too: the first 2 KB and the last 10 KB, without what looks like a password. What one writes in a window of its own is not read |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
@@ -360,6 +360,20 @@ accepted exactly these steps before. Read a card as you would read a file from a
 
 Smooth looks for passwords and keys in the commands and sends a mark in their place. It finds what looks like one; a password that looks like any other word is sent along. The AI never sees what your servers write.
 `start shop` or `lance shop` in the chat starts that workspace at once, without the AI.
+
+### Commands and the AI
+
+With *Settings → Assistant → The AI may propose commands* you can ask for what a command can do: "run the tests in C:\Projects\shop and tell me what is wrong", "what is on port 8000?". It is off at first.
+
+- **Nothing runs before you click.** A card shows the whole command, its folder and its shell, and that very command is what runs. There is no way to accept all of them at once.
+- *Run* does it in the background, and you can read in the conversation what the AI got to see of it. *In a window* opens a terminal, for what asks questions; the AI does not see what is in it.
+- What is known to delete files, to lose work, to talk to the internet and the like is marked, and takes a second click. **Smooth cannot tell whether a command is harmless**, and a card without a mark only means that
+  nothing was recognized. If you do not understand a command, refuse it.
+- One that is neither a server nor in a window is stopped after 10 minutes, and three run at the same time at most. Stop one on its line or in its panel, or all of them from the menu of the bar: *Stop all that the AI has started*.
+- After a command the AI goes on by itself only while you have the conversation in front of you. Otherwise *Continue* waits for you there.
+- Nothing runs as administrator. While Smooth itself does, there are no commands. What a command has done cannot be undone by Smooth.
+
+A program or a web page can write something that is meant to mislead the AI. So read each command, also the fifth one. While one runs, its output is in `%LOCALAPPDATA%\Smooth\runs`, not encrypted.
 
 ## Limits from anywhere
 

@@ -4,6 +4,7 @@
 //! The formats were read on 2027-01-02 in the documentation of OpenAI (chat completions), of Anthropic (version 2026-10-21), of
 //! Google (`v1beta`) and of Ollama (how far it is like OpenAI). They change; what is not known is passed over.
 mod access;
+pub mod commands;
 mod fault;
 mod models;
 mod stream;

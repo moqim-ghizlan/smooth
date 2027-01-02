@@ -764,8 +764,8 @@ The panel is the one of its island (`What::Widget(Island::Chat)`), and opens wit
 
 ## What an AI can do
 
-Only what has to do with workspaces, and only with `assistant.workspaces`, which is off at first: without it no tool is even sent. The AI asks, Smooth checks, and the user accepts.
-There is no tool that runs a command, reads a file or changes a setting, and there should not be one: a text that somebody else wrote can talk an AI into anything.
+Look after workspaces with `assistant.workspaces`, and propose commands with `assistant.commands`. Both are off at first, and the tools of what is off are not even sent. The AI asks, Smooth checks, and the user accepts.
+A text that somebody else wrote can talk an AI into anything, so no tool does something on its own that the user has not seen, and none reads a file or changes a setting.
 
 - **`core/ai/tools.rs`** has the tools and two pure functions. `understand` makes a `Wish` of a call or says what is wrong with it; what it does not know is an error, and invisible characters and
   those that turn a text around are refused. `consent` is the only place that decides whether nothing has to be asked, a card has to be shown, or it is not done at all.
@@ -780,6 +780,24 @@ There is no tool that runs a command, reads a file or changes a setting, and the
 - What a line says about a run comes from `runs::summary`, never from the AI.
 - `start shop` in the chat starts the workspace without asking an AI, if that is all the message says and only one has this name (`tools::direct`).
 - Some models know no tools. If a service says so the question is sent once more without them, and that model gets none until Smooth starts again.
+
+### Commands
+
+`core/ai/commands.rs` has the three tools: propose a command, look at how one is doing, end one. The last two reach only those of the same conversation.
+
+- **Always a card.** `consent` shows one for every command, whatever it is, and without a click nothing is ever started. The `Command` on the card is what runs, after `check` has looked at it again, as the card may come from a file.
+  The reason the AI gives is shown as what the AI says, never as a fact.
+- **`check`** refuses what cannot be read or must not be: signs nobody can see, encoded commands, the rights of an administrator, the folder of Smooth. Everything else it finds is a `Warning`. It takes the line apart
+  roughly, as the shells do, and rather finds too much. It is easy to get around, and it is not what protects anybody: the click is. So no text may ever say that a command is safe, or that nothing was found.
+- **Twice.** With a warning the first click only changes the question (`Shown.sure`): the buttons change places and do nothing for another moment, so that a double click accepts nothing.
+- **A command is a run of a workspace with one step** (`begin_run`), so its panel, its pill, stopping, forcing and finding it again after a restart are those of the workspaces. `run_id` makes the number of the run from the conversation
+  and the line in it, and `whose` leads back. `Order.alone` keeps PowerShell from asking questions nobody can answer, and keeps a window open at the end.
+- **What the AI hears**: how it ended, how long it took, and the first 2 KB and last 10 KB of what it has written, after `veil` has taken out what looks like a secret. The same text is in `Deed.report`, and the user can unfold it.
+  Nothing of a window is read.
+- **Time.** `App::watch_commands` sets one timer for the next moment that counts, and none while no command runs: after 30 s the AI hears that it goes on (5 s for a server), after 10 minutes it is asked to end and 15 s later ended by force.
+  Not a server, and not what is in a window.
+- **Going on.** At most 15 calls for a message. The AI is asked again only while the user looks at that conversation (`App::has_open`); otherwise the result lies there with a button. Whoever stops a command by hand also stops what would have come after it.
+- Commands through PowerShell end with 0 or 1, whatever the code of the program was.
 
 ## Files
 
@@ -810,7 +828,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`, `chat`, `chat-empty`, `chat-waiting`, `chat-coming`, `chat-error`, `chat-stopped`, `chat-long`, `chat-full`, `chat-picture`, `chat-cut`, `chat-create`, `chat-change`, `chat-end`, `chat-done`, `chat-plain`, `chat-list`, `menu-chat`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`, `chat`, `chat-empty`, `chat-waiting`, `chat-coming`, `chat-error`, `chat-stopped`, `chat-long`, `chat-full`, `chat-picture`, `chat-cut`, `chat-create`, `chat-change`, `chat-end`, `chat-done`, `chat-plain`, `chat-command`, `chat-commands`, `chat-list`, `menu-chat`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

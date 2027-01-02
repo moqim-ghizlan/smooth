@@ -310,7 +310,7 @@ pub(crate) fn absolute(p: &str) -> bool {
     p.starts_with("\\\\") || b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }
 /// Whether there are two commands in it with `&&` or `||` between them.
-fn ands(line: &str) -> bool {
+pub(crate) fn ands(line: &str) -> bool {
     let mut quote = None;
     let mut before = ' ';
     for c in line.chars() {

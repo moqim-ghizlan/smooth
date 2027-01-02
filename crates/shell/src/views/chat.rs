@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::{Look, Passage};
+use smooth_core::ai::commands::{run_id, Command, Warning};
 use smooth_core::ai::{Fault, Who};
 use smooth_core::chat::{age, Age, Head, Hurdle, Room, Said, State as Came, DRAFT};
 use smooth_core::color::{Color, Palette};
@@ -40,6 +41,8 @@ const ROUND: f32 = 14.0;
 const PICTURE: (f32, f32) = (112.0, 84.0);
 /// A line about what was done.
 const DEED: f32 = 34.0;
+/// The pieces of code in an answer are counted from 0, and what commands have written from here.
+const OUTPUTS: usize = 1 << 20;
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let (w, h) = if st.cfg.chat.large { (640.0f32, 760.0f32) } else { (420.0, 560.0) };
@@ -71,6 +74,8 @@ impl Message {
 }
 enum Part {
     Plate,
+    /// Behind a command.
+    Well,
     Text {
         p: Passage,
         tone: Tone,
@@ -103,6 +108,8 @@ enum Part {
         text: String,
         ends: bool,
     },
+    /// Ask the AI what it makes of what has come since.
+    Go,
     /// The buttons of a card. They say what happens.
     Answers(u32, Deal),
 }
@@ -266,7 +273,7 @@ fn asked(b: &mut Build, s: &Said, w: f32, last: bool) {
     b.y += 2.0;
     b.when(s, 0.0, w, WHEN, true);
 }
-fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
+fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool, goes: bool) {
     let coming = s.state == Came::Coming;
     let blocks = read(&s.text(), coming);
     let mut nth = 0;
@@ -284,6 +291,12 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
             _ => {
                 b.parts.push((rect(0.0, b.y, w, DEED), Part::Deed(d.no)));
                 b.y += DEED;
+                if b.st.chat.unfolded.contains(&(b.st.chat.all.shown().id, d.no)) {
+                    b.y += 4.0;
+                    // All of what the service was told, and nothing else.
+                    let text = [d.name.as_str(), d.report.as_deref().unwrap_or("")].join("\n\n");
+                    b.block(&Block::Code { name: tr("What the AI knows of it").into(), text: plainly(text.trim_end()) }, w, &mut (OUTPUTS + d.no as usize));
+                }
             }
         }
     }
@@ -321,6 +334,10 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
     if done {
         // What was done is not done again, and the words before it lead to it.
         b.y += 4.0;
+        if goes {
+            b.parts.push((rect(0.0, b.y, w, 30.0), Part::Go));
+            b.y += 34.0;
+        }
         return b.when(s, 0.0, w, WHEN, false);
     }
     b.y += 4.0;
@@ -353,12 +370,84 @@ fn verb(d: Deal) -> (char, &'static str) {
         Deal::Stop => (g::STOP, tr("Stop")),
         Deal::Close => (g::CLOSE, tr("Close everything")),
         Deal::Force => (g::STOP, tr("End")),
-        Deal::Unclear => (g::INFO, tr("Workspaces")),
+        Deal::Command => (g::CODE, tr("Command")),
+        Deal::Output => (g::SEE, tr("Read by the AI")),
+        Deal::Halt => (g::STOP, tr("Stop")),
+        Deal::Unclear => (g::INFO, tr("Assistant")),
     }
+}
+/// Why a command should be read twice. That there is no reason is never said, as it would not be true.
+fn warning(w: Warning) -> &'static str {
+    match w {
+        Warning::Ruins => tr("Can make this computer unusable"),
+        Warning::DeletesAll => tr("Deletes files and folders with all that is in them"),
+        Warning::Deletes => tr("Deletes files"),
+        Warning::Loses => tr("Can lose work or publish it"),
+        Warning::Unseen => tr("Runs code that cannot be seen here"),
+        Warning::Internet => tr("Talks to the internet"),
+        Warning::Installs => tr("Installs code from the internet"),
+        Warning::Settings => tr("Changes the settings of Windows"),
+        Warning::Later => tr("Starts something later"),
+        Warning::Ends => tr("Ends programs or turns the computer off"),
+        Warning::Overwrites => tr("Can write over files"),
+        Warning::Odd => tr("Something in it is made to be overlooked"),
+        Warning::Local => tr("Runs a program from this folder"),
+    }
+}
+/// A command, whole and just as it will run, with what speaks against it. What the AI says about it comes last, and as its words.
+fn proposed(b: &mut Build, d: &Deed, c: &Command, warnings: &[Warning], w: f32) {
+    const IN: f32 = 14.0;
+    let (from, place, inner) = (b.y, b.parts.len(), w - 2.0 * IN);
+    b.y += 12.0;
+    let all = RefCell::new(vec![]);
+    let line = |b: &mut Build, x: f32, text: String, size: f32, weight: u16, tone: Tone| {
+        let part = b.text(&Rich { text: text.clone(), marks: vec![] }, size, weight, inner - x, tone);
+        b.put(IN + x, inner - x, part);
+        all.borrow_mut().push(text);
+    };
+    b.parts.push((rect(IN, b.y, 18.0, 20.0), Part::Icon(g::SHIELD, Tone::Warn)));
+    line(b, 26.0, tr("The AI wants to run a command").into(), 15.0, 600, Tone::Plain);
+    b.y += 5.0;
+    line(b, 0.0, tr("Read all of it first: it can do anything you can do on this computer").into(), 12.5, 400, Tone::Warn);
+    b.y += 8.0;
+    let text = plainly(&c.line);
+    if let Ok(p) = b.sh.passage(&text, CODE, 400, inner - 20.0, false, true, &[]) {
+        let h = p.height;
+        b.parts.push((rect(IN, b.y, inner, h + 16.0), Part::Well));
+        b.y += 8.0;
+        b.put(IN + 10.0, inner - 20.0, Some(Part::Text { p, tone: Tone::Plain, links: vec![], codes: vec![] }));
+        b.y += 8.0;
+    }
+    all.borrow_mut().push(text);
+    b.y += 8.0;
+    for w in warnings {
+        b.parts.push((rect(IN, b.y, 16.0, 17.0), Part::Icon(g::WARNING, Tone::Bad)));
+        line(b, 24.0, warning(*w).into(), 13.0, 600, Tone::Bad);
+        b.y += 3.0;
+    }
+    if smooth_core::secrets::looks_secret(&c.line) {
+        line(b, 0.0, tr("There may be a password in it").into(), SMALL, 400, Tone::Warn);
+    }
+    let folder = if c.folder.is_empty() { std::env::var("USERPROFILE").unwrap_or_default() } else { c.folder.clone() };
+    line(b, 0.0, pair(tr("Folder"), plainly(&folder)), 12.5, 400, Tone::Plain);
+    let mut how = vec![if c.shell == Shell::Cmd { "cmd" } else { "PowerShell" }];
+    how.extend(c.shown.then(|| tr("In a window of its own")));
+    line(b, 0.0, how.join(comma()), 12.5, 400, Tone::Dim);
+    if !c.why.is_empty() {
+        b.y += 5.0;
+        line(b, 0.0, pair(tr("What the AI says about it"), plainly(&c.why)), SMALL, 400, Tone::Dim);
+    }
+    b.y += 12.0;
+    b.parts.push((rect(IN, b.y, inner, 32.0), Part::Answers(d.no, Deal::Command)));
+    b.y += 32.0 + 12.0;
+    b.parts.insert(place, (rect(0.0, from, w, b.y - from), Part::Card(all.borrow().join("\n"))));
 }
 /// All that has to be known before the click. It comes from what was checked, never from what the AI says about it, and nothing of it
 /// is cut, however long that gets.
 fn card(b: &mut Build, d: &Deed, card: &Card, w: f32) {
+    if let Some(c) = &card.command {
+        return proposed(b, d, c, &card.warnings, w);
+    }
     const IN: f32 = 14.0;
     let (from, place, inner) = (b.y, b.parts.len(), w - 2.0 * IN);
     b.y += 12.0;
@@ -479,11 +568,15 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
     }
     laid.all.truncate(chat.turns.len());
     let question = chat.turns.iter().rposition(Said::asks).filter(|n| !chat.turns[*n..].iter().any(|s| s.deeds().next().is_some()));
+    let pending = !busy && chat.pending();
+    let goes = |n: usize| pending && n + 2 == chat.turns.len();
     for (n, s) in chat.turns.iter().enumerate() {
         let last = !busy && if s.who == Who::User { question == Some(n) } else { n + 1 == chat.turns.len() };
         let deeds: Vec<_> = s.deeds().map(|d| (d.no, format!("{:?}", d.stand), d.card.is_some() && st.live(d.id).is_some_and(Live::alive))).collect();
         let mut hash = DefaultHasher::new();
         deeds.hash(&mut hash);
+        let open: Vec<_> = s.deeds().filter(|d| st.chat.unfolded.contains(&(chat.id, d.no))).map(|d| (d.no, &d.report)).collect();
+        (open, goes(n)).hash(&mut hash);
         (s.text(), s.pictures().collect::<Vec<_>>(), format!("{:?}", s.state), last, smooth_core::i18n::tr("Stopped"), moment(st, s.at)).hash(&mut hash);
         let stamp = hash.finish();
         if laid.all.get(n).is_some_and(|m| m.stamp == stamp) {
@@ -494,7 +587,7 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
             // What a tool has said is for the AI. What was done is there to be seen already.
             Who::User if !s.asks() => {}
             Who::User => asked(&mut b, s, w, last),
-            Who::Model => answered(&mut b, s, w, last, n > 0 && chat.turns[n - 1].pictures().next().is_some()),
+            Who::Model => answered(&mut b, s, w, last, n > 0 && chat.turns[n - 1].pictures().next().is_some(), goes(n)),
         }
         let m = Message { stamp, h: b.y, parts: b.parts };
         if n < laid.all.len() {
@@ -552,6 +645,7 @@ fn notice(st: &State) -> Option<Notice> {
     match c.room(text, model) {
         Room::Little => Some((tr("This conversation is getting too long for the model"), false, new())),
         Room::Heavy => Some((tr("All of this long conversation is sent and paid for with every question"), false, new())),
+        _ if st.offers().commands && !st.has_tools() => Some((tr("This model can chat, but not run commands"), false, other())),
         _ if st.cfg.assistant.workspaces && !st.has_tools() => Some((tr("This model can chat, but not manage workspaces"), false, other())),
         _ => None,
     }
@@ -782,6 +876,11 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
     };
     match part {
         Part::Plate => ui.plate(r, ROUND, c.track),
+        Part::Well => ui.plate(r, 10.0, c.well),
+        Part::Go => {
+            let w = (ui.p.measure(tr("Continue"), 13.0, 600) + 32.0).min(r.w);
+            ui.button(rect(r.x, r.y, w, r.h), None, tr("Continue"), Kind::Primary, Act::Chat(Do::Again));
+        }
         Part::Text { p, tone, links, codes } => {
             for b in codes {
                 ui.p.fill(b.offset(r.x, r.y).inset(-2.0, 1.0), 4.0, c.track);
@@ -844,10 +943,14 @@ fn deed(ui: &mut Ui, r: Rect, d: &Deed) {
     // Only the last start has anything to do with what runs now.
     let last = st.chat.all.shown().turns.iter().flat_map(Said::deeds).filter(|o| o.deal == Deal::Start && o.id == d.id).map(|o| o.no).max();
     let live = st.live(d.id).filter(|_| d.deal == Deal::Start && last == Some(d.no));
+    if d.deal == Deal::Command {
+        return commanded(ui, r, d);
+    }
     let (says, tone) = match d.stand {
+        Stand::Running => (String::new(), Tone::Dim),
         Stand::Done => match live {
             Some(l) => (super::runs::summary(l), if l.failed().is_some() || l.resists() { Tone::Warn } else { Tone::Good }),
-            None if matches!(d.deal, Deal::List | Deal::Read | Deal::Status) => (String::new(), Tone::Dim),
+            None if matches!(d.deal, Deal::List | Deal::Read | Deal::Status | Deal::Output) => (String::new(), Tone::Dim),
             None => (tr("Finished").into(), Tone::Dim),
         },
         Stand::Waiting => (tr("Waiting for your answer").into(), Tone::Warn),
@@ -875,6 +978,34 @@ fn deed(ui: &mut Ui, r: Rect, d: &Deed) {
     }
     ui.text(&what, q, 13.0, 400, c.text);
 }
+/// How a command is doing. A click shows what the AI was told.
+fn commanded(ui: &mut Ui, r: Rect, d: &Deed) {
+    let (st, c) = (ui.st, ui.c);
+    let live = st.live(run_id(st.chat.all.shown().id, d.no)).filter(|l| l.alive());
+    let (says, tone) = match d.stand {
+        Stand::Running => live.map_or((tr("Finished").to_string(), Tone::Dim), |l| (super::runs::summary(l), if l.resists() { Tone::Warn } else { Tone::Good })),
+        Stand::Waiting => (tr("Waiting for your answer").into(), Tone::Warn),
+        Stand::Refused | Stand::Expired => (tr("Not accepted").into(), Tone::Dim),
+        Stand::Failed => (tr("That did not work").into(), Tone::Warn),
+        Stand::Done | Stand::Undone => (tr("Finished").into(), Tone::Dim),
+    };
+    let what = plainly(&d.name.split_whitespace().collect::<Vec<_>>().join(" "));
+    ui.plate(r, 10.0, c.card);
+    ui.spot(r, &what, 10.0, Act::Chat(Do::Unfold(d.no))).detail = says.clone();
+    let mut q = r.inset(10.0, 0.0);
+    ui.p.icon(g::CODE, q.cut_left(16.0), 13.0, c.dim);
+    q.cut_left(8.0);
+    if let Some(l) = live {
+        let (label, act) = if l.resists() { (tr("End"), Act::Open(What::Menu(Menu::EndRun(l.workspace.id)))) } else { (tr("Stop"), Act::Chat(Do::Halt(d.no))) };
+        let w = (ui.p.measure(label, 13.0, 600) + 24.0).min(q.w * 0.4);
+        ui.button(q.cut_right(w).center(w, 26.0), None, label, Kind::Normal, act).detail.clone_from(&what);
+        q.cut_right(8.0);
+    }
+    let w = (ui.p.measure(&says, SMALL, 400) + 2.0).min(q.w * 0.5);
+    ui.right(&says, q.cut_right(w), SMALL, 400, tone.of(&c));
+    q.cut_right(8.0);
+    ui.text(&what, q, 13.0, 400, c.text);
+}
 fn answers(ui: &mut Ui, r: Rect, card: (u64, u32), deal: Deal) {
     let no = card.1;
     let does = match deal {
@@ -884,6 +1015,18 @@ fn answers(ui: &mut Ui, r: Rect, card: (u64, u32), deal: Deal) {
     let mut all = vec![(does, Kind::Primary, Do::Accept(no)), (tr("Cancel"), Kind::Normal, Do::Refuse(no))];
     if matches!(deal, Deal::Create | Deal::Change) {
         all.push((tr("Edit"), Kind::Quiet, Do::ByHand(no)));
+    }
+    let chat = ui.st.chat.all.shown();
+    if let Some(cmd) = chat.deed(no).and_then(|d| d.card.as_ref()?.command.as_ref()) {
+        let sure = ui.st.chat.sure == Some(card);
+        all[0].0 = if sure { tr("Run anyway") } else { tr("Run") };
+        if !cmd.shown {
+            all.push((tr("In a window"), Kind::Normal, Do::InWindow(no)));
+        }
+        if sure {
+            // Whoever only clicks twice hits this one.
+            all.swap(0, 1);
+        }
     }
     let need: Vec<f32> = all.iter().map(|b| (ui.p.measure(b.0, 13.0, 600) + 28.0).max(72.0)).collect();
     let fit = ((r.w - 6.0 * (all.len() - 1) as f32) / need.iter().sum::<f32>()).min(1.0);
@@ -1023,8 +1166,8 @@ mod tests {
         st.chat.all.answer(1, 1);
         st.chat.all.stop(1, true);
         let mut chat = st.chat.all.take(st.chat.all.shown().id).unwrap();
-        let card = Some(Box::new(Card { deal, was, now }));
-        let d = Deed { no: 1, call: None, deal, name: "Shop".into(), id: 1, stand: Stand::Waiting, card, undo: None, at: 1 };
+        let card = Some(Box::new(Card { deal, was, now, ..Default::default() }));
+        let d = Deed { no: 1, call: None, deal, name: "Shop".into(), id: 1, stand: Stand::Waiting, card, undo: None, report: None, at: 1 };
         chat.turns = vec![chat.turns[0].clone(), Said { state: Came::Whole, ..Said::new(Who::Model, vec![Piece::Deed(d)], 1) }];
         st.chat.all.put(chat);
         st
@@ -1058,6 +1201,52 @@ mod tests {
         let mut st = carded(Deal::Delete, Some(shop("echo")), None);
         st.chat.ripe = st.chat.card();
         assert_eq!(acts(&st), ["Delete", "Cancel"]);
+    }
+    fn proposal(line: &str) -> State {
+        use smooth_core::ai::commands::check;
+        let mut st = carded(Deal::Command, None, None);
+        let id = st.chat.all.shown().id;
+        let mut chat = st.chat.all.take(id).unwrap();
+        for p in &mut chat.turns[1].parts {
+            if let smooth_core::chat::Piece::Deed(d) = p {
+                let c = Command { line: line.into(), folder: "C:\\x".into(), shell: Shell::PowerShell, shown: false, lasts: false, why: "To see".into() };
+                let card = d.card.as_mut().unwrap();
+                (card.warnings, card.command, d.name) = (check(&c).unwrap(), Some(c), line.into());
+            }
+        }
+        st.chat.all.put(chat);
+        st.chat.ripe = st.chat.card();
+        st
+    }
+    #[test]
+    fn a_proposed_command_is_all_there_and_says_what_speaks_against_it() {
+        let acts = |st: &State| spots(st).into_iter().filter(|s| matches!(s.1, Act::Chat(Do::Accept(1) | Do::Refuse(1) | Do::InWindow(1)))).map(|s| s.0).collect::<Vec<_>>();
+        let long = format!("echo a\necho {}the-end", "a-word-of-many ".repeat(60));
+        let mut st = proposal(&long);
+        assert!(spots(&st).iter().any(|s| s.0.contains(&long) && s.0.contains("C:\\x") && s.0.contains("To see")));
+        assert_eq!(acts(&st), ["Run", "Cancel", "In a window"]);
+        st.chat.ripe = None;
+        assert!(acts(&st).is_empty());
+        let mut st = proposal("rm -r x");
+        assert!(spots(&st).iter().any(|s| s.0.contains("Deletes files and folders with all that is in them")));
+        st.chat.sure = st.chat.card();
+        assert_eq!(acts(&st), ["Cancel", "Run anyway", "In a window"], "the second click is at another place");
+    }
+    #[test]
+    fn what_the_ai_was_told_can_be_read() {
+        let mut st = proposal("npm test");
+        let id = st.chat.all.shown().id;
+        let mut chat = st.chat.all.take(id).unwrap();
+        for p in &mut chat.turns[1].parts {
+            if let smooth_core::chat::Piece::Deed(d) = p {
+                (d.stand, d.card, d.report) = (Stand::Failed, None, Some("It ended with the code 1".into()));
+            }
+        }
+        st.chat.all.put(chat);
+        let copies = |st: &State| spots(st).into_iter().filter_map(|s| if let Act::Chat(Do::Copy(_, _, t)) = s.1 { Some(t) } else { None }).collect::<Vec<_>>();
+        assert!(copies(&st).is_empty() && spots(&st).iter().any(|s| matches!(s.1, Act::Chat(Do::Unfold(1)))));
+        st.chat.unfolded.insert((id, 1));
+        assert_eq!(copies(&st), ["npm test\n\nIt ended with the code 1"]);
     }
     #[test]
     fn what_tools_say_takes_no_room() {

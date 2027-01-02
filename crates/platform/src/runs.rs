@@ -77,6 +77,8 @@ pub struct Order<'a> {
     pub folder: &'a str,
     /// In a window of its own, with nothing written to the file.
     pub shown: bool,
+    /// It was proposed by an AI: the window stays after it, to be read, and without one it asks nobody anything.
+    pub alone: bool,
     /// Where it writes. What is in there from before goes.
     pub out: &'a Path,
 }
@@ -86,10 +88,15 @@ impl Order<'_> {
         match self.shell {
             // Without the profile, which is for a person at a keyboard. Scripts from this computer may run, or there would be no `npm`.
             Shell::PowerShell => {
-                format!("\"{}\" -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -Command {}", util::system(r"WindowsPowerShell\v1.0\powershell.exe"), always(self.line))
+                let how = match (self.alone, self.shown) {
+                    (false, _) => "",
+                    (true, false) => " -NonInteractive",
+                    (true, true) => " -NoExit",
+                };
+                format!("\"{}\" -NoLogo -NoProfile{how} -ExecutionPolicy RemoteSigned -Command {}", util::system(r"WindowsPowerShell\v1.0\powershell.exe"), always(self.line))
             }
             // It takes off the outer quotes and nothing else.
-            Shell::Cmd => format!("\"{}\" /d /s /c \"{}\"", util::system("cmd.exe"), self.line),
+            Shell::Cmd => format!("\"{}\" /d /s {} \"{}\"", util::system("cmd.exe"), if self.alone && self.shown { "/k" } else { "/c" }, self.line),
             Shell::None => self.line.trim().into(),
         }
     }
@@ -441,7 +448,18 @@ pub fn tail(file: &Path) -> String {
         }
         Ok(b)
     };
-    let b = read().unwrap_or_default();
+    lines(&read().unwrap_or_default())
+}
+/// The beginning and the end, or all of it and nothing if it is short.
+pub fn ends(file: &Path) -> (String, String) {
+    if file.metadata().map_or(0, |m| m.len()) <= TAIL {
+        return (tail(file), String::new());
+    }
+    let mut b = vec![];
+    let _ = File::open(file).and_then(|f| f.take(TAIL / 4).read_to_end(&mut b));
+    (lines(&b), tail(file))
+}
+fn lines(b: &[u8]) -> String {
     let text: Vec<String> = b.split(|c| *c == b'\n').map(|l| std::str::from_utf8(l).map_or_else(|_| old_letters(l), String::from)).collect();
     written(&text.join("\n"))
 }
@@ -510,7 +528,7 @@ mod tests {
         std::env::temp_dir().join(format!("smooth-runs-{}", std::process::id())).join(name)
     }
     fn start(line: &str, shell: Shell, name: &str) -> Run {
-        Run::start(&Order { line, shell, folder: "", shown: false, out: &file(name) }).unwrap()
+        Run::start(&Order { line, shell, folder: "", shown: false, alone: false, out: &file(name) }).unwrap()
     }
     fn news(r: &Run, lasts: bool) -> Vec<News> {
         let (tx, rx) = channel();
@@ -528,7 +546,37 @@ mod tests {
         let r = start("Write-Output \"it's\" 'a \"b\"'; exit 4", Shell::PowerShell, "ps.txt");
         assert_eq!(news(&r, false).iter().filter(|n| **n != News::Ready).collect::<Vec<_>>(), [&News::Ended(4), &News::Gone]);
         assert_eq!(tail(&file("ps.txt")).trim(), "it's\na \"b\"");
-        assert!(Run::start(&Order { line: "there-is-no-such-program", shell: Shell::None, folder: "", shown: false, out: &file("none.txt") }).is_err());
+        assert!(Run::start(&Order { line: "there-is-no-such-program", shell: Shell::None, folder: "", shown: false, alone: false, out: &file("none.txt") }).is_err());
+    }
+    /// What somebody has agreed to has to be what runs, to the last sign.
+    #[test]
+    fn a_proposed_command_arrives_as_it_was_shown() {
+        let go = |line: &str, shell, name: &str| {
+            let r = Run::start(&Order { line, shell, folder: "", shown: false, alone: true, out: &file(name) }).unwrap();
+            let n = news(&r, false);
+            (n.iter().find_map(|n| if let News::Ended(c) = n { Some(*c) } else { None }), tail(&file(name)).replace("\r", "").trim_end().to_string())
+        };
+        // Each line gives back the signs in it that a shell or Windows could have taken for its own, as numbers.
+        let odd = r#"a"b""c\"d\\"e\ %PATH% ^& | < > ( ) { } ; , é ż $x `n !x! # @ \"#;
+        let line = format!("$t = @'\n{odd}\n'@\n($t.ToCharArray() | ForEach-Object {{ [int]$_ }}) -join ' '");
+        let want = odd.encode_utf16().map(|c| c.to_string()).collect::<Vec<_>>().join(" ");
+        assert_eq!(go(&line, Shell::PowerShell, "exact.txt"), (Some(0), want));
+        assert_eq!(go(r#"echo "a b" 'c' ^& "%%" \"#, Shell::Cmd, "exact-cmd.txt"), (Some(0), r#""a b" 'c' & "%%" \"#.into()));
+        assert_eq!(go("cmd /c exit 7", Shell::PowerShell, "code.txt").0, Some(1), "that it went wrong is known");
+        assert_eq!(go("exit 7", Shell::Cmd, "code-cmd.txt").0, Some(7));
+        // Whoever asks gets no answer, and does not wait for one.
+        assert_ne!(go("Read-Host 'Sure?'", Shell::PowerShell, "asks.txt").0, Some(0));
+        assert!(go("set /p x=Sure?", Shell::Cmd, "asks-cmd.txt").0.is_some());
+    }
+    #[test]
+    fn a_long_output_is_read_at_both_ends() {
+        let f = file("ends.txt");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, "a\nb\n").unwrap();
+        assert_eq!(ends(&f), ("a\nb\n".into(), String::new()));
+        std::fs::write(&f, format!("first\n{}last\n", "x y\n".repeat(TAIL as usize))).unwrap();
+        let (a, b) = ends(&f);
+        assert!(a.starts_with("first\n") && a.len() <= TAIL as usize / 4 && b.ends_with("last\n"));
     }
     #[test]
     fn what_we_keep_to_ourselves_is_not_handed_on() {

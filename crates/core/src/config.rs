@@ -358,6 +358,9 @@ pub struct Assistant {
     pub model: String,
     /// It may look at the workspaces and ask for changes, see `ai::tools`. Off, it does not even learn that there are any.
     pub workspaces: bool,
+    /// It may propose commands, see `ai::commands`. Each needs a click. This is for one computer and its user only: a file with settings
+    /// from somebody else does not switch it on.
+    pub commands: bool,
 }
 
 choice!(
@@ -2366,7 +2369,7 @@ mod tests {
     fn which_ai_answers_is_read_line_by_line() {
         use crate::ai::Service;
         let c = Config::parse("[assistant]\nservice = \"other\"\naddress = \"http://localhost:11434\"\nmodel = \"llama\"\n");
-        assert_eq!(c.assistant, Assistant { service: Service::Other, address: "http://localhost:11434".into(), model: "llama".into(), workspaces: false });
+        assert_eq!(c.assistant, Assistant { service: Service::Other, address: "http://localhost:11434".into(), model: "llama".into(), workspaces: false, commands: false });
         assert_eq!(Config::parse(&c.text().unwrap()).assistant, c.assistant);
         let c = Config::parse("[assistant]\nservice = \"somebody\"\nmodel = \"x\"\nkey = \"never read\"\n");
         assert_eq!(c.assistant, Assistant { model: "x".into(), ..Default::default() });
