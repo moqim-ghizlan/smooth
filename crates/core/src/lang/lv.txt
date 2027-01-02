@@ -727,7 +727,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Tavi dati
 Open folder = Atvērt mapi
 Settings in a file = Iestatījumi uz failu
-For another PC or to be safe. The addresses of your calendars are in it too = Citam datoram vai drošībai. Tajā ir arī tavu kalendāru adreses
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Citam datoram vai drošībai. Tajā ir arī tavu kalendāru adreses un lietotņu limiti
 Save… = Saglabā…
 Settings from a file = Iestatījumi no faila
 Reset this page = Atiestatīt šo lapu
@@ -870,6 +870,8 @@ Next day = Nākamā diena
 Previous day = Iepriekšējā diena
 Yesterday = Vakar
 Nothing recorded that day = Tajā dienā nekas nav reģistrēts
+Limit per day = Dienas limits
+You are told once. Nothing is closed = Paziņo vienu reizi. Nekas netiek aizvērts
 Login code = Pierakstīšanās kods
 Menu = Izvēlne
 Waiting for your answer = Gaida tavu atbildi

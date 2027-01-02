@@ -725,7 +725,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Dine data
 Open folder = Åbn mappe
 Settings in a file = Indstillinger i en fil
-For another PC or to be safe. The addresses of your calendars are in it too = Til en anden pc eller for en sikkerheds skyld. Adresserne på dine kalendere er også med
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Til en anden pc eller for en sikkerheds skyld. Adresserne på dine kalendere og dine grænser for apps er også med
 Save… = Gem…
 Settings from a file = Indstillinger fra en fil
 Reset this page = Nulstil denne side
@@ -868,6 +868,8 @@ Next day = Næste dag
 Previous day = Forrige dag
 Yesterday = I går
 Nothing recorded that day = Intet registreret den dag
+Limit per day = Grænse pr. dag
+You are told once. Nothing is closed = Du får det at vide én gang. Intet lukkes
 Login code = Loginkode
 Menu = Menu
 Waiting for your answer = Venter på dit svar

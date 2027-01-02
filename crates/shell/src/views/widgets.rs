@@ -44,7 +44,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
-            Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
+            Island::ScreenTime => (350.0, (PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + used(st, st.today()).len().max(6) as f32 * 38.0).min(max)),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
             Island::Apps => {
@@ -622,6 +622,19 @@ fn streak(st: &State, today: Date) -> u64 {
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
 }
 
+/// The apps that were used most, and those with a limit, which can only be changed there.
+fn used(st: &State, day: Date) -> Vec<(String, i64)> {
+    const MOST: usize = 12;
+    let mut v = st.screen.top(day, 6);
+    if day == st.today() {
+        let limited = st.cfg.screen_time.limits.keys().filter(|id| !v.iter().any(|a| a.0 == **id)).map(|id| (id.clone(), st.screen.of(day, id)));
+        let mut limited: Vec<_> = limited.collect();
+        limited.sort_by_key(|a| -a.1);
+        v.extend(limited);
+        v.truncate(MOST);
+    }
+    v
+}
 fn screen(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let today = st.today();
@@ -667,16 +680,24 @@ fn screen(ui: &mut Ui, mut a: Rect) {
             ui.spot(r, &pair(weekday(d.weekday()), span(st.screen.total(d))), 9.0, Act::ScreenDay(d.days() - today.days())).role = Role::Radio(d == day);
         }
     }
-    let top = st.screen.top(day, 6);
+    let top = used(st, day);
     if top.is_empty() {
         ui.text(tr("Nothing recorded that day"), a.cut_top(38.0), 13.0, 400, c.faint);
     }
     for (id, s) in top {
         let mut r = a.cut_top(38.0);
-        ui.picture(&IconRef::App(id.clone()), r.cut_left(26.0).center(24.0, 24.0));
+        let name = st.app_name(&id);
+        // The limit of today says nothing about another day.
+        let limit = st.cfg.screen_time.limits.get(&id).filter(|_| day == today).map(|m| i64::from(*m) * 60);
+        let time = limit.map_or(span(s), |l| format!("{} / {}", span(s), span(l)));
+        if day == today {
+            ui.spot(r.inset(-8.0, 1.0), &pair(&name, &time), 9.0, Act::Open(What::Menu(Menu::Limit(id.clone()))));
+        }
+        ui.picture(&IconRef::App(id), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
-        ui.right(&span(s), r.cut_right(74.0), 12.5, 600, c.text);
-        ui.text(&st.app_name(&id), r, 13.0, 400, c.text);
+        let w = (ui.p.measure(&time, 12.5, 600) + 10.0).max(74.0);
+        ui.right(&time, r.cut_right(w), 12.5, 600, if limit.is_some_and(|l| s < l) { c.dim } else { c.text });
+        ui.text(&name, r, 13.0, 400, c.text);
     }
 }
 

@@ -725,7 +725,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = 你的数据
 Open folder = 打开文件夹
 Settings in a file = 设置文件
-For another PC or to be safe. The addresses of your calendars are in it too = 用于另一台电脑或备份。其中也包含你的日历地址
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = 用于另一台电脑或备份。其中也包含你的日历地址和应用上限
 Save… = 保存…
 Settings from a file = 从文件读取设置
 Reset this page = 重置此页
@@ -868,6 +868,8 @@ Next day = 下一天
 Previous day = 前一天
 Yesterday = 昨天
 Nothing recorded that day = 当天没有记录
+Limit per day = 每日上限
+You are told once. Nothing is closed = 只提醒一次，不会关闭任何应用
 Login code = 登录验证码
 Menu = 菜单
 Waiting for your answer = 等待你回复

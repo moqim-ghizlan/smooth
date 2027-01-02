@@ -354,6 +354,27 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Limit(id) => {
+            let now = st.cfg.screen_time.limits.get(id).copied().unwrap_or(0);
+            let line = |minutes: u32| {
+                let to = id.clone();
+                let act = Act::Set(std::rc::Rc::new(move |c| {
+                    // None at all is none, see `ScreenTimeCfg::repair`.
+                    c.screen_time.limits.insert(to.clone(), minutes);
+                }));
+                let label = if minutes == 0 { tr("Off").to_string() } else { smooth_core::i18n::span(i64::from(minutes) * 60) };
+                i(if now == minutes { g::CHECK } else { NONE }, &label, act)
+            };
+            let mut all = vec![0, 30, 60, 120, 240];
+            // Another one can be written into the file.
+            if !all.contains(&now) {
+                all.push(now);
+                all.sort();
+            }
+            let mut v = vec![says(QUESTION, pair(tr("Limit per day"), st.app_name(id))), says(NOTE, tr("You are told once. Nothing is closed").into()), None];
+            v.extend(all.into_iter().map(line));
+            v
+        }
         Menu::Series(e, day) => vec![
             says(QUESTION, pair(tr("Delete"), &e.title)),
             None,

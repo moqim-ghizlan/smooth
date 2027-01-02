@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Je gegevens
 Open folder = Map openen
 Settings in a file = Instellingen in een bestand
-For another PC or to be safe. The addresses of your calendars are in it too = Voor een andere pc of voor de zekerheid. De adressen van je agenda's staan er ook in
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Voor een andere pc of voor de zekerheid. De adressen van je agenda's en je limieten voor apps staan er ook in
 Save… = Opslaan…
 Settings from a file = Instellingen uit een bestand
 Reset this page = Deze pagina herstellen
@@ -869,6 +869,8 @@ Next day = Volgende dag
 Previous day = Vorige dag
 Yesterday = Gisteren
 Nothing recorded that day = Die dag is niets vastgelegd
+Limit per day = Limiet per dag
+You are told once. Nothing is closed = Het wordt één keer gemeld. Er wordt niets gesloten
 Login code = Inlogcode
 Menu = Menu
 Waiting for your answer = Wacht op je antwoord

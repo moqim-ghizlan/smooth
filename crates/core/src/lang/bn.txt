@@ -724,7 +724,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = তোমার ডেটা
 Open folder = ফোল্ডার খোলো
 Settings in a file = ফাইলে সেটিংস
-For another PC or to be safe. The addresses of your calendars are in it too = অন্য PC-র জন্য বা নিরাপদ থাকতে। এতে তোমার ক্যালেন্ডারের ঠিকানাও থাকে
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = অন্য PC-র জন্য বা নিরাপদ থাকতে। এতে তোমার ক্যালেন্ডারের ঠিকানা ও অ্যাপের সীমাও থাকে
 Save… = সেভ করো…
 Settings from a file = ফাইল থেকে সেটিংস
 Reset this page = এই পাতা রিসেট করো
@@ -867,6 +867,8 @@ Next day = পরের দিন
 Previous day = আগের দিন
 Yesterday = গতকাল
 Nothing recorded that day = সেদিন কিছু রেকর্ড হয়নি
+Limit per day = দৈনিক সীমা
+You are told once. Nothing is closed = তোমাকে একবার জানানো হয়। কিছুই বন্ধ করা হয় না
 Login code = লগইন কোড
 Menu = মেনু
 Waiting for your answer = তোমার উত্তরের অপেক্ষায়

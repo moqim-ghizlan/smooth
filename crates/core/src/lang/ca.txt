@@ -729,7 +729,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Les teves dades
 Open folder = Obre la carpeta
 Settings in a file = Configuració en un fitxer
-For another PC or to be safe. The addresses of your calendars are in it too = Per a un altre ordinador o per seguretat. També inclou les adreces dels teus calendaris
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Per a un altre ordinador o per seguretat. També inclou les adreces dels teus calendaris i els límits de les aplicacions
 Save… = Desa…
 Settings from a file = Configuració des d'un fitxer
 Reset this page = Restableix aquesta pàgina
@@ -872,6 +872,8 @@ Next day = Dia següent
 Previous day = Dia anterior
 Yesterday = Ahir
 Nothing recorded that day = No es va registrar res aquell dia
+Limit per day = Límit per dia
+You are told once. Nothing is closed = Se t'avisa una vegada. No es tanca res
 Login code = Codi d'accés
 Menu = Menú
 Waiting for your answer = Espera la teva resposta

@@ -120,6 +120,8 @@ pub enum Menu {
     /// How much of the limits is on the bar.
     Limits,
     Stash(u64),
+    /// How long an app may be in front before the pill says so.
+    Limit(String),
     /// The question what of an event that comes back is to go, and the day it was asked on.
     Series(Rc<OwnEvent>, Date),
     /// Whoever sent a notification, or only flashed.
@@ -505,6 +507,8 @@ pub enum To {
     Timer(bool),
     /// Something in the calendar, with the address if it is a video call.
     Event(Option<String>),
+    /// The time of an app that was in front as long as its limit.
+    Limit(String),
 }
 
 /// What is known about new versions.

@@ -724,7 +724,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Data Anda
 Open folder = Buka folder
 Settings in a file = Pengaturan dalam file
-For another PC or to be safe. The addresses of your calendars are in it too = Untuk PC lain atau sebagai cadangan. Alamat kalender Anda juga ada di dalamnya
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Untuk PC lain atau sebagai cadangan. Alamat kalender dan batas aplikasi Anda juga ada di dalamnya
 Save… = Simpan…
 Settings from a file = Pengaturan dari file
 Reset this page = Setel ulang halaman ini
@@ -867,6 +867,8 @@ Next day = Hari berikutnya
 Previous day = Hari sebelumnya
 Yesterday = Kemarin
 Nothing recorded that day = Tidak ada yang tercatat pada hari itu
+Limit per day = Batas per hari
+You are told once. Nothing is closed = Diberi tahu sekali. Tidak ada yang ditutup
 Login code = Kode login
 Menu = Menu
 Waiting for your answer = Menunggu jawaban Anda

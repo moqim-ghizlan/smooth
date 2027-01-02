@@ -724,7 +724,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = 내 데이터
 Open folder = 폴더 열기
 Settings in a file = 설정을 파일로
-For another PC or to be safe. The addresses of your calendars are in it too = 다른 PC나 백업용입니다. 캘린더 주소도 들어 있습니다
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = 다른 PC나 백업용입니다. 캘린더 주소와 앱 한도도 들어 있습니다
 Save… = 저장…
 Settings from a file = 파일에서 설정
 Reset this page = 이 페이지 초기화
@@ -867,6 +867,8 @@ Next day = 다음 날
 Previous day = 이전 날
 Yesterday = 어제
 Nothing recorded that day = 이날 기록된 내용이 없습니다
+Limit per day = 하루 한도
+You are told once. Nothing is closed = 한 번만 알립니다. 아무것도 닫지 않습니다
 Login code = 로그인 코드
 Menu = 메뉴
 Waiting for your answer = 답변 대기 중

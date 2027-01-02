@@ -18,7 +18,7 @@ const MOST: f32 = 68.0;
 /// What it says, and where a click on it leads.
 pub fn whole(t: &Toast) -> (String, Act) {
     let act = match &t.to {
-        To::Sender | To::Flash | To::Timer(_) | To::Event(_) => Act::NoteOpen(t.note.id),
+        To::Sender | To::Flash | To::Timer(_) | To::Event(_) | To::Limit(_) => Act::NoteOpen(t.note.id),
         To::Thread(id) => Act::Agent(id.clone()),
         To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
         To::File(p) => Act::Url(p.clone()),
@@ -45,6 +45,9 @@ pub fn face(ui: &mut Ui, t: &Toast, r: Rect) {
     let n = &t.note;
     if let To::File(p) = &t.to {
         return ui.picture(&IconRef::File(p.clone()), r.center(32.0, 32.0));
+    }
+    if let To::Limit(id) = &t.to {
+        return ui.picture(&IconRef::App(id.clone()), r.center(32.0, 32.0));
     }
     match Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),

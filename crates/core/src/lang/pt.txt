@@ -731,7 +731,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Seus dados
 Open folder = Abrir pasta
 Settings in a file = Configurações em um arquivo
-For another PC or to be safe. The addresses of your calendars are in it too = Para outro PC ou por segurança. Os endereços dos seus calendários também vão nele
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Para outro PC ou por segurança. Os endereços dos seus calendários e os limites das aplicações também vão nele
 Save… = Salvar…
 Settings from a file = Configurações de um arquivo
 Reset this page = Redefinir esta página
@@ -874,6 +874,8 @@ Next day = Dia seguinte
 Previous day = Dia anterior
 Yesterday = Ontem
 Nothing recorded that day = Nada registrado nesse dia
+Limit per day = Limite por dia
+You are told once. Nothing is closed = É avisado uma vez. Nada é fechado
 Login code = Código de login
 Menu = Menu
 Waiting for your answer = Esperando sua resposta

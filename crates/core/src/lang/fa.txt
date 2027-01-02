@@ -731,7 +731,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = داده‌های شما
 Open folder = باز کردن پوشه
 Settings in a file = تنظیمات در یک فایل
-For another PC or to be safe. The addresses of your calendars are in it too = برای رایانه‌ای دیگر یا برای اطمینان. نشانی تقویم‌های شما هم در آن است
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = برای رایانه‌ای دیگر یا برای اطمینان. نشانی تقویم‌ها و حد برنامه‌های شما هم در آن است
 Save… = ذخیره…
 Settings from a file = تنظیمات از یک فایل
 Reset this page = بازنشانی این صفحه
@@ -874,6 +874,8 @@ Next day = روز بعد
 Previous day = روز قبل
 Yesterday = دیروز
 Nothing recorded that day = آن روز چیزی ثبت نشده است
+Limit per day = حد روزانه
+You are told once. Nothing is closed = یک بار خبر داده می‌شود. چیزی بسته نمی‌شود
 Login code = کد ورود
 Menu = منو
 Waiting for your answer = منتظر پاسخ شماست

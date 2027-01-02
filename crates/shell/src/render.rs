@@ -464,6 +464,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.in_tray, st.cfg.bar.by_tray) = (true, vec!["Notes".into()]);
             What::Menu(Menu::App("Notes".into()))
         }
+        "menu-limit" => What::Menu(Menu::Limit(st.cfg.screen_time.limits.keys().next()?.clone())),
         "menu-limits" => What::Menu(Menu::Limits),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {
@@ -1199,6 +1200,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
         }
     }
+    st.cfg.screen_time.limits = [(0, 60), (2, 120)].map(|(i, m): (usize, u32)| (ids[i].clone(), m)).into();
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];

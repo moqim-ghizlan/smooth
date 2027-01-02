@@ -725,7 +725,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Τα δεδομένα σου
 Open folder = Άνοιγμα φακέλου
 Settings in a file = Ρυθμίσεις σε αρχείο
-For another PC or to be safe. The addresses of your calendars are in it too = Για άλλον υπολογιστή ή για ασφάλεια. Έχει και τις διευθύνσεις των ημερολογίων
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Για άλλον υπολογιστή ή για ασφάλεια. Έχει και τις διευθύνσεις των ημερολογίων και τα όρια των εφαρμογών
 Save… = Αποθήκευση…
 Settings from a file = Ρυθμίσεις από αρχείο
 Reset this page = Επαναφορά αυτής της σελίδας
@@ -868,6 +868,8 @@ Next day = Επόμενη ημέρα
 Previous day = Προηγούμενη ημέρα
 Yesterday = Χθες
 Nothing recorded that day = Δεν καταγράφηκε τίποτα εκείνη τη μέρα
+Limit per day = Όριο ανά ημέρα
+You are told once. Nothing is closed = Ειδοποίηση μία φορά. Τίποτα δεν κλείνει
 Login code = Κωδικός σύνδεσης
 Menu = Μενού
 Waiting for your answer = Περιμένει την απάντησή σου

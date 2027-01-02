@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Tietosi
 Open folder = Avaa kansio
 Settings in a file = Asetukset tiedostossa
-For another PC or to be safe. The addresses of your calendars are in it too = Toiselle koneelle tai varmuuden vuoksi. Myös kalenterien osoitteet ovat mukana
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Toiselle koneelle tai varmuuden vuoksi. Myös kalenterien osoitteet ja sovellusten rajat ovat mukana
 Save… = Tallenna…
 Settings from a file = Asetukset tiedostosta
 Reset this page = Palauta tämä sivu
@@ -869,6 +869,8 @@ Next day = Seuraava päivä
 Previous day = Edellinen päivä
 Yesterday = Eilen
 Nothing recorded that day = Sinä päivänä ei tallennettu mitään
+Limit per day = Raja päivässä
+You are told once. Nothing is closed = Siitä kerrotaan kerran. Mitään ei suljeta
 Login code = Kirjautumiskoodi
 Menu = Valikko
 Waiting for your answer = Odottaa vastaustasi

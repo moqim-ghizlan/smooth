@@ -725,7 +725,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = あなたのデータ
 Open folder = フォルダーを開く
 Settings in a file = 設定をファイルに
-For another PC or to be safe. The addresses of your calendars are in it too = 別の PC や控えのために。カレンダーのアドレスも含まれます
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = 別の PC や控えのために。カレンダーのアドレスとアプリの上限も含まれます
 Save… = 保存…
 Settings from a file = ファイルから設定
 Reset this page = このページをリセット
@@ -868,6 +868,8 @@ Next day = 次の日
 Previous day = 前の日
 Yesterday = 昨日
 Nothing recorded that day = この日の記録はありません
+Limit per day = 1日の上限
+You are told once. Nothing is closed = 一度だけお知らせします。何も閉じません
 Login code = 認証コード
 Menu = メニュー
 Waiting for your answer = 回答を待っています

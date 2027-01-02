@@ -729,7 +729,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Dữ liệu của bạn
 Open folder = Mở thư mục
 Settings in a file = Cài đặt trong một tệp
-For another PC or to be safe. The addresses of your calendars are in it too = Cho máy khác hoặc để dự phòng. Địa chỉ lịch của bạn cũng nằm trong đó
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Cho máy khác hoặc để dự phòng. Địa chỉ lịch và giới hạn ứng dụng của bạn cũng nằm trong đó
 Save… = Lưu…
 Settings from a file = Cài đặt từ một tệp
 Reset this page = Đặt lại trang này
@@ -872,6 +872,8 @@ Next day = Ngày hôm sau
 Previous day = Ngày hôm trước
 Yesterday = Hôm qua
 Nothing recorded that day = Không có gì được ghi lại ngày hôm đó
+Limit per day = Giới hạn mỗi ngày
+You are told once. Nothing is closed = Chỉ báo một lần. Không có gì bị đóng
 Login code = Mã đăng nhập
 Menu = Menu
 Waiting for your answer = Đang chờ câu trả lời của bạn

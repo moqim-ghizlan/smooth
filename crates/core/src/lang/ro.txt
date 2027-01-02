@@ -723,7 +723,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Datele tale
 Open folder = Deschide folderul
 Settings in a file = Setări într-un fișier
-For another PC or to be safe. The addresses of your calendars are in it too = Pentru alt PC sau pentru siguranță. Conține și adresele calendarelor tale
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Pentru alt PC sau pentru siguranță. Conține și adresele calendarelor tale și limitele pentru aplicații
 Save… = Salvează…
 Settings from a file = Setări dintr-un fișier
 Reset this page = Resetează această pagină
@@ -866,6 +866,8 @@ Next day = Ziua următoare
 Previous day = Ziua anterioară
 Yesterday = Ieri
 Nothing recorded that day = Nimic înregistrat în acea zi
+Limit per day = Limită pe zi
+You are told once. Nothing is closed = Se anunță o singură dată. Nu se închide nimic
 Login code = Cod de conectare
 Menu = Meniu
 Waiting for your answer = Îți așteaptă răspunsul

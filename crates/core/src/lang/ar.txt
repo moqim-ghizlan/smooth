@@ -731,7 +731,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = بياناتك
 Open folder = فتح المجلد
 Settings in a file = حفظ الإعدادات في ملف
-For another PC or to be safe. The addresses of your calendars are in it too = للنقل أو النسخ الاحتياطي. يتضمن روابط تقاويمك أيضًا
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = للنقل أو النسخ الاحتياطي. يتضمن روابط تقاويمك وحدود تطبيقاتك أيضًا
 Save… = حفظ…
 Settings from a file = استيراد الإعدادات من ملف
 Reset this page = إعادة ضبط الصفحة
@@ -874,6 +874,8 @@ Next day = اليوم التالي
 Previous day = اليوم السابق
 Yesterday = أمس
 Nothing recorded that day = لم يُسجّل شيء في ذلك اليوم
+Limit per day = الحد اليومي
+You are told once. Nothing is closed = يتم إخبارك مرة واحدة. لا يُغلق شيء
 Login code = رمز الدخول
 Menu = القائمة
 Waiting for your answer = بانتظار ردك

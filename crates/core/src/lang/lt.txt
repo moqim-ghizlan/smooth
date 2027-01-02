@@ -727,7 +727,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Tavo duomenys
 Open folder = Atidaryti aplanką
 Settings in a file = Nustatymai į failą
-For another PC or to be safe. The addresses of your calendars are in it too = Kitam kompiuteriui arba dėl viso pikto. Jame yra ir tavo kalendorių adresai
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Kitam kompiuteriui arba dėl viso pikto. Jame yra ir tavo kalendorių adresai bei programų ribos
 Save… = Įrašoma…
 Settings from a file = Nustatymai iš failo
 Reset this page = Atkurti šį puslapį
@@ -870,6 +870,8 @@ Next day = Kita diena
 Previous day = Ankstesnė diena
 Yesterday = Vakar
 Nothing recorded that day = Tą dieną nieko neužfiksuota
+Limit per day = Dienos riba
+You are told once. Nothing is closed = Pranešama vieną kartą. Niekas neuždaroma
 Login code = Prisijungimo kodas
 Menu = Meniu
 Waiting for your answer = Laukia tavo atsakymo

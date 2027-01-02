@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Vaše data
 Open folder = Otevřít složku
 Settings in a file = Nastavení v souboru
-For another PC or to be safe. The addresses of your calendars are in it too = Pro jiný počítač nebo pro jistotu. Jsou v něm i adresy vašich kalendářů
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Pro jiný počítač nebo pro jistotu. Jsou v něm i adresy vašich kalendářů a limity aplikací
 Save… = Uložit…
 Settings from a file = Nastavení ze souboru
 Reset this page = Obnovit tuto stránku
@@ -869,6 +869,8 @@ Next day = Další den
 Previous day = Předchozí den
 Yesterday = Včera
 Nothing recorded that day = Ten den nebylo nic zaznamenáno
+Limit per day = Denní limit
+You are told once. Nothing is closed = Dozvíte se to jednou. Nic se nezavře
 Login code = Přihlašovací kód
 Menu = Nabídka
 Waiting for your answer = Čeká na vaši odpověď

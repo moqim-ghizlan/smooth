@@ -727,7 +727,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Tvoji podatki
 Open folder = Odpri mapo
 Settings in a file = Nastavitve v datoteko
-For another PC or to be safe. The addresses of your calendars are in it too = Za drug računalnik ali za vsak primer. V njej so tudi naslovi tvojih koledarjev
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Za drug računalnik ali za vsak primer. V njej so tudi naslovi tvojih koledarjev in omejitve aplikacij
 Save… = Shranjevanje…
 Settings from a file = Nastavitve iz datoteke
 Reset this page = Ponastavi to stran
@@ -870,6 +870,8 @@ Next day = Naslednji dan
 Previous day = Prejšnji dan
 Yesterday = Včeraj
 Nothing recorded that day = Ta dan ni nič zabeleženo
+Limit per day = Dnevna omejitev
+You are told once. Nothing is closed = Sporoči se enkrat. Nič se ne zapre
 Login code = Prijavna koda
 Menu = Meni
 Waiting for your answer = Čaka na tvoj odgovor

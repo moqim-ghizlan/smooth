@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = ข้อมูลของคุณ
 Open folder = เปิดโฟลเดอร์
 Settings in a file = การตั้งค่าเป็นไฟล์
-For another PC or to be safe. The addresses of your calendars are in it too = ไว้ใช้กับพีซีเครื่องอื่นหรือสำรองไว้ รวมที่อยู่ปฏิทินของคุณด้วย
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = ไว้ใช้กับพีซีเครื่องอื่นหรือสำรองไว้ รวมที่อยู่ปฏิทินและขีดจำกัดแอปของคุณด้วย
 Save… = บันทึก…
 Settings from a file = ใช้การตั้งค่าจากไฟล์
 Reset this page = รีเซ็ตหน้านี้
@@ -869,6 +869,8 @@ Next day = วันถัดไป
 Previous day = วันก่อนหน้า
 Yesterday = เมื่อวาน
 Nothing recorded that day = ไม่มีข้อมูลบันทึกในวันนั้น
+Limit per day = ขีดจำกัดต่อวัน
+You are told once. Nothing is closed = แจ้งครั้งเดียว ไม่มีการปิดอะไร
 Login code = รหัสเข้าสู่ระบบ
 Menu = เมนู
 Waiting for your answer = กำลังรอคำตอบจากคุณ

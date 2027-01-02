@@ -399,6 +399,8 @@ pub struct App {
     visible: bool,
     /// Everything was given back to Windows for the time of the sleep.
     asleep: bool,
+    /// Apps whose time for today is up, until that can be said.
+    over: store::Over,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
     /// The player whose sound moves the bars.
@@ -607,6 +609,7 @@ impl App {
             rooms: taskbar::Rooms::now(),
             visible: true,
             asleep: false,
+            over: Default::default(),
             looks: 0,
             listening: None,
             mixing: false,
@@ -1011,6 +1014,7 @@ impl App {
                 self.power();
                 self.look_at_keyboard();
                 self.screen_time();
+                self.limit_passed();
                 self.expire_clips();
                 let into = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
                 self.after(Tick::Minute, ms_until_next_minute(self.st.now, into));
@@ -2915,11 +2919,28 @@ impl App {
         let secs = now - self.used.1;
         self.used.1 = now;
         if self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
-            let id = self.used.0.clone();
-            self.st.screen.add(self.st.today(), &id, secs);
+            // Asked for once: a day that begins in between would have no time before.
+            let (id, day) = (self.used.0.clone(), self.st.today());
+            let before = self.st.screen.of(day, &id);
+            self.st.screen.add(day, &id, secs);
+            if let Some(m) = self.st.cfg.screen_time.limits.get(&id).filter(|m| store::passed(before, self.st.screen.of(day, &id), **m)) {
+                // Told with the minute, as the program may be about to end here.
+                self.over.add(day, &id, *m);
+            }
             self.unsaved.screen = true;
             self.after(Tick::Save, 60_000);
             self.dirty |= topic::SCREEN;
+        }
+    }
+
+    /// Say that the time of an app is up, once, and where nobody else can read it. A game is not disturbed.
+    fn limit_passed(&mut self) {
+        if self.over.is_empty() || self.st.toast.is_some() || self.asleep || self.game || !self.covered.is_empty() || self.quiet() {
+            return;
+        }
+        if let Some((id, minutes)) = self.over.next(self.st.today(), &self.st.cfg.screen_time.limits) {
+            let (name, time) = (self.st.app_name(&id), smooth_core::i18n::span(i64::from(minutes) * 60));
+            self.say_long(&name, &pair(tr("Today"), time), To::Limit(id));
         }
     }
 

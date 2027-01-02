@@ -723,7 +723,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Adataid
 Open folder = Mappa megnyitása
 Settings in a file = Beállítások fájlban
-For another PC or to be safe. The addresses of your calendars are in it too = Másik géphez vagy a biztonság kedvéért. A naptáraid címei is benne vannak
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Másik géphez vagy a biztonság kedvéért. A naptáraid címei és az alkalmazások korlátai is benne vannak
 Save… = Mentés…
 Settings from a file = Beállítások fájlból
 Reset this page = Oldal visszaállítása
@@ -866,6 +866,8 @@ Next day = Következő nap
 Previous day = Előző nap
 Yesterday = Tegnap
 Nothing recorded that day = Azon a napon nem rögzült semmi
+Limit per day = Napi korlát
+You are told once. Nothing is closed = Egyszer szól. Semmit sem zár be
 Login code = Bejelentkezési kód
 Menu = Menü
 Waiting for your answer = A válaszodra vár

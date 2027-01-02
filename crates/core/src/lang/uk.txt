@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Ваші дані
 Open folder = Відкрити папку
 Settings in a file = Налаштування у файлі
-For another PC or to be safe. The addresses of your calendars are in it too = Для іншого компʼютера або про запас. Адреси ваших календарів там теж є
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Для іншого компʼютера або про запас. Адреси ваших календарів і ліміти застосунків там теж є
 Save… = Зберегти…
 Settings from a file = Налаштування з файлу
 Reset this page = Скинути цю сторінку
@@ -869,6 +869,8 @@ Next day = Наступний день
 Previous day = Попередній день
 Yesterday = Учора
 Nothing recorded that day = Цього дня немає записів
+Limit per day = Ліміт на день
+You are told once. Nothing is closed = Повідомляється один раз. Нічого не закривається
 Login code = Код входу
 Menu = Меню
 Waiting for your answer = Чекає на вашу відповідь

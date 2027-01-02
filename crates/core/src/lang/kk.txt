@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Деректеріңіз
 Open folder = Қалтаны ашу
 Settings in a file = Параметрлер файлда
-For another PC or to be safe. The addresses of your calendars are in it too = Басқа компьютер үшін не сақтық үшін. Ішінде күнтізбелеріңіздің мекенжайлары да бар
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Басқа компьютер үшін не сақтық үшін. Ішінде күнтізбелеріңіздің мекенжайлары мен қолданбалар шектері де бар
 Save… = Сақтау…
 Settings from a file = Файлдағы параметрлер
 Reset this page = Осы бетті қалпына келтіру
@@ -869,6 +869,8 @@ Next day = Келесі күн
 Previous day = Алдыңғы күн
 Yesterday = Кеше
 Nothing recorded that day = Бұл күні жазба жоқ
+Limit per day = Күндік шек
+You are told once. Nothing is closed = Бір рет айтылады. Ештеңе жабылмайды
 Login code = Кіру коды
 Menu = Мәзір
 Waiting for your answer = Жауабыңызды күтуде

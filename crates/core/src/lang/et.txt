@@ -725,7 +725,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Sinu andmed
 Open folder = Ava kaust
 Settings in a file = Sätted faili
-For another PC or to be safe. The addresses of your calendars are in it too = Teise arvuti jaoks või igaks juhuks. Selles on ka sinu kalendrite aadressid
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Teise arvuti jaoks või igaks juhuks. Selles on ka sinu kalendrite aadressid ja rakenduste piirangud
 Save… = Salvestamine…
 Settings from a file = Sätted failist
 Reset this page = Lähtesta see leht
@@ -868,6 +868,8 @@ Next day = Järgmine päev
 Previous day = Eelmine päev
 Yesterday = Eile
 Nothing recorded that day = Sel päeval pole midagi salvestatud
+Limit per day = Päeva piirang
+You are told once. Nothing is closed = Teada antakse üks kord. Midagi ei suleta
 Login code = Sisselogimiskood
 Menu = Menüü
 Waiting for your answer = Ootab sinu vastust

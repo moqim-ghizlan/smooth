@@ -726,7 +726,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Verileriniz
 Open folder = Klasörü aç
 Settings in a file = Ayarlar bir dosyada
-For another PC or to be safe. The addresses of your calendars are in it too = Başka bir bilgisayar için ya da yedek olarak. Takvimlerinin adresleri de içindedir
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = Başka bir bilgisayar için ya da yedek olarak. Takvimlerinin adresleri ve uygulama sınırların da içindedir
 Save… = Kaydet…
 Settings from a file = Dosyadan ayarlar
 Reset this page = Bu sayfayı sıfırla
@@ -869,6 +869,8 @@ Next day = Sonraki gün
 Previous day = Önceki gün
 Yesterday = Dün
 Nothing recorded that day = O gün için kayıt yok
+Limit per day = Günlük sınır
+You are told once. Nothing is closed = Bir kez söylenir. Hiçbir şey kapatılmaz
 Login code = Giriş kodu
 Menu = Menü
 Waiting for your answer = Yanıtınızı bekliyor

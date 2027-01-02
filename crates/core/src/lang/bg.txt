@@ -728,7 +728,7 @@ Lyrics come from lrclib.net, also only if you switch them on. It is told the tit
 Your data = Твоите данни
 Open folder = Отваряне на папката
 Settings in a file = Настройки във файл
-For another PC or to be safe. The addresses of your calendars are in it too = За друг компютър или за всеки случай. В него са и адресите на календарите ти
+For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too = За друг компютър или за всеки случай. В него са и адресите на календарите ти, и лимитите за приложения
 Save… = Записване…
 Settings from a file = Настройки от файл
 Reset this page = Нулиране на тази страница
@@ -871,6 +871,8 @@ Next day = Следващ ден
 Previous day = Предишен ден
 Yesterday = Вчера
 Nothing recorded that day = Нищо не е записано за този ден
+Limit per day = Лимит на ден
+You are told once. Nothing is closed = Ще разбереш веднъж. Нищо не се затваря
 Login code = Код за вход
 Menu = Меню
 Waiting for your answer = Чака отговора ти
