@@ -424,8 +424,12 @@ pub fn open(target: &str) -> bool {
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    run_in(target, args, &dir, admin)
+}
+/// The same in a folder that somebody has chosen.
+pub fn run_in(target: &str, args: &str, dir: &str, admin: bool) -> bool {
     // What we start gets our rights. Those of an administrator are only for what was asked to have them.
-    if let Some(done) = (!admin).then(lower).flatten().and_then(|shell| through(shell, target, args, &dir)) {
+    if let Some(done) = (!admin).then(lower).flatten().and_then(|shell| through(shell, target, args, dir)) {
         return done;
     }
     unsafe {

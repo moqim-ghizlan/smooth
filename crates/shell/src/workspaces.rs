@@ -1,4 +1,4 @@
-//! Keeping where the windows are, and putting them back. Nothing is closed or started, and what Windows does not let us
+//! Keeping where the windows are, and putting them back. Nothing is closed or started here, and what Windows does not let us
 //! move stays where it is.
 use crate::app::App;
 use crate::jobs::Msg;
@@ -109,6 +109,9 @@ impl App {
             if !self.st.workspaces.rename(&from, &name) {
                 return self.say(&name, tr("There is one with this name already"));
             }
+            if let Some(w) = self.st.workspaces.get(&name).and_then(|w| self.st.runs.iter_mut().find(|l| l.workspace.id == w.id)) {
+                w.workspace.name.clone_from(&name);
+            }
             self.workspaces_changed();
         } else if self.st.workspaces.get(&name).is_some() {
             let at = self.keyboard();
@@ -128,7 +131,9 @@ impl App {
         if windows.is_empty() {
             return self.say(tr("Workspaces"), tr("No windows"));
         }
-        if !self.st.workspaces.keep(Workspace { name: name.into(), windows }) {
+        // What it starts stays with it.
+        let was = self.st.workspaces.get(name).cloned().unwrap_or_default();
+        if !self.st.workspaces.keep(Workspace { name: name.into(), windows, ..was }) {
             return self.say(tr("Workspaces"), tr("There is no room for another one"));
         }
         self.workspaces_changed();
@@ -142,10 +147,16 @@ impl App {
         self.dirty |= topic::EDIT | topic::VIEW;
     }
     pub fn forget_workspace(&mut self, name: &str) {
+        let id = self.st.workspaces.get(name).map_or(0, |w| w.id);
+        // Nobody could stop it any more.
+        if self.st.live(id).is_some_and(|l| l.alive()) {
+            return self.say(name, tr("Stop it first"));
+        }
+        self.forget_run(id);
         self.st.workspaces.remove(name);
         self.workspaces_changed();
     }
-    fn workspaces_changed(&mut self) {
+    pub fn workspaces_changed(&mut self) {
         self.st.renames = None;
         self.st.drafts.insert(Field::Workspace, TextBox::default());
         self.unsaved.workspaces = true;
@@ -154,6 +165,9 @@ impl App {
     }
     pub fn put_windows_back(&mut self, name: String) {
         self.close(true);
+        self.arrange_windows(name);
+    }
+    pub fn arrange_windows(&mut self, name: String) {
         if self.run.hands_off || std::mem::replace(&mut self.putting_back, true) {
             return;
         }

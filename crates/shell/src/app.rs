@@ -4,6 +4,7 @@ use crate::ask::Audience;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::runs::RUNNING;
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::ui::g;
@@ -180,6 +181,12 @@ pub enum Tick {
     /// What an update has left behind can go.
     Clean,
     Save,
+    /// Has the window of a step come?
+    Runs,
+    /// Nobody may need the panel of a workspace any more.
+    RunSeen,
+    /// Read on in what a program of a workspace writes.
+    Output,
     Restyle,
     /// The sliders for the place and the size of the bar are at rest.
     Settled,
@@ -240,6 +247,7 @@ struct AgentsOf {
 /// What must be written to disk.
 #[derive(Default)]
 pub struct Unsaved {
+    pub running: bool,
     pub config: bool,
     pub todos: bool,
     pub own: bool,
@@ -463,6 +471,8 @@ pub struct App {
     pub corners: crate::corners::Corners,
     /// Windows are on their way to where they were.
     pub putting_back: bool,
+    /// What workspaces have started; see `runs`.
+    pub going: crate::runs::Going,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// One of our own events that was just written down, to scroll to.
@@ -538,7 +548,7 @@ impl App {
         st.stash.most = Some(st.cfg.feeds.remember);
         st.later = store::load_with(&file(LATER), vault::unseal);
         st.later.mend(util::local_now());
-        st.workspaces = store::load(&file(WORKSPACES));
+        st.workspaces = store::load_with(&file(WORKSPACES), vault::unseal);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
         st.contrast = util::contrast();
@@ -661,6 +671,7 @@ impl App {
             taking: None,
             corners: Default::default(),
             putting_back: false,
+            going: Default::default(),
             reveal: false,
             written: None,
             apps_at: None,
@@ -706,6 +717,7 @@ impl App {
         std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
         a.watch_sources();
         a.refresh_apps();
+        a.find_runs();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         a.wallpaper();
         a.power();
@@ -1293,6 +1305,9 @@ impl App {
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
+            Tick::Runs => self.run_windows(),
+            Tick::RunSeen => self.run_seen(self.active),
+            Tick::Output => self.read_output(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
             // Everything is built anew for another size, which would pull a slider from under the pointer.
@@ -1373,7 +1388,7 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) && !self.watches_run() {
                     // Only once: a game that wants the keyboard back must get it.
                     let opened = self.took_from_game.take().map(|t| t.elapsed());
                     if lost_to_nobody(opened, wins::minimized(self.before), clicked()) {
@@ -1386,7 +1401,7 @@ impl App {
                     if here(&self.shown.menu) {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
                     }
@@ -2099,6 +2114,13 @@ impl App {
                 self.putting_back = false;
                 self.say(&name, &done.text());
             }
+            Msg::Running(at, run) => self.running(at, run),
+            Msg::Run(at, news) => self.run_news(at, news),
+            Msg::Checked(w, problems) => self.checked(*w, problems),
+            Msg::Given(w) => self.given(w.map(|w| *w)),
+            Msg::Chosen(part, path) => self.picked_for(part, path),
+            Msg::Output(o) => self.output(o),
+            Msg::Found(all) => self.found_runs(all),
             // They may have been switched off while they were read.
             Msg::Bookmarks(files, v) if st.cfg.search.bookmarks => {
                 (self.bookmark_files, st.bookmarks) = (files, v);
@@ -2511,7 +2533,7 @@ impl App {
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
         if s.edge.upright() {
-            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
+            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents | Pill::Runs).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
         (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
     }
@@ -2774,6 +2796,7 @@ impl App {
             }
         }
         self.activated();
+        self.run_windows();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
             self.close(!self.soft);
@@ -4110,7 +4133,11 @@ impl App {
             ok &= serde_json::to_vec(&st.later).is_ok_and(|b| to.write(file(LATER), b, vault::seal_or_drop).is_ok());
         }
         if u.workspaces {
-            ok &= to.save(file(WORKSPACES), &st.workspaces).is_ok();
+            // A command may have a password in it.
+            ok &= serde_json::to_vec(&st.workspaces).is_ok_and(|b| to.write(file(WORKSPACES), b, vault::seal).is_ok());
+        }
+        if u.running {
+            ok &= serde_json::to_vec(&st.runs).is_ok_and(|b| to.write(file(RUNNING), b, vault::seal).is_ok());
         }
         if u.screen {
             ok &= to.save(file(SCREEN), &st.screen).is_ok();
@@ -4137,6 +4164,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(LATER) => u.later = true,
             Some(WORKSPACES) => u.workspaces = true,
+            Some(RUNNING) => u.running = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
             _ => return,

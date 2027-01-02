@@ -1,5 +1,6 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use crate::ask::{self, Audience, Outcome, Who};
+use crate::state::Output;
 use smooth_core::agents::{Agent, Maker};
 use smooth_core::bookmarks::Bookmark;
 use smooth_core::color::Color;
@@ -48,6 +49,18 @@ pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 pub enum Msg {
     /// The windows of that workspace are back, or as many as could be.
     PutBack(String, crate::workspaces::Outcome),
+    /// A program of a workspace has started, and what becomes of its steps: the numbers of the workspace, the step and the turn.
+    Running((u64, u32, u32), Arc<os::runs::Run>),
+    Run((u64, u32, u32), smooth_core::runs::News),
+    /// What would go wrong with that one.
+    Checked(Box<smooth_core::workspaces::Workspace>, Vec<(u32, smooth_core::steps::Problem)>),
+    /// The one from a file, if there was one in it.
+    Given(Option<Box<smooth_core::workspaces::Workspace>>),
+    /// A folder or a program for that field of the page for workspaces.
+    Chosen(crate::edits::Part, String),
+    Output(Output),
+    /// What an earlier copy of us has started.
+    Found(crate::runs::Found),
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),

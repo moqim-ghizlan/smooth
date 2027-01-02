@@ -24,6 +24,7 @@ pub fn whole(t: &Toast) -> (String, Act) {
         To::File(p) => Act::Url(p.clone()),
         To::Update => Act::Open(What::Update),
         To::Chat(id) => Act::Chat(crate::chat::Do::Show(*id)),
+        To::Run(id) => Act::Open(What::Run(*id)),
     };
     (pair(t.note.whole_sender(), format!("{}. {}", t.note.title, t.note.body)), act)
 }
