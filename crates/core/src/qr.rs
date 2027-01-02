@@ -12,6 +12,10 @@ pub struct Code {
     dark: Vec<bool>,
 }
 impl Code {
+    /// From squares that were found somewhere, row by row.
+    pub fn new(size: usize, dark: Vec<bool>) -> Option<Code> {
+        (dark.len() == size * size).then_some(Code { size, dark })
+    }
     pub fn dark(&self, x: usize, y: usize) -> bool {
         self.dark[y * self.size + x]
     }
@@ -33,7 +37,7 @@ pub fn code(text: &str) -> Option<Code> {
 }
 
 /// Squares left for data when everything fixed is drawn.
-fn squares(version: usize) -> usize {
+pub(crate) fn squares(version: usize) -> usize {
     let n = version * 4 + 17;
     let marks = if version == 1 { 0 } else { version / 7 + 2 };
     // Three corners with their edges, both dotted lines, the format, the small marks and the version.
@@ -73,8 +77,13 @@ fn woven(data: &[u8], version: usize) -> Vec<u8> {
 }
 
 /// In the field of 256 elements that goes with 0x11d.
-fn times(a: u8, b: u8) -> u8 {
-    (0..8).rev().fold(0, |z: u8, i| (z << 1) ^ ((z >> 7) * 0x1d) ^ ((b >> i & 1) * a))
+pub(crate) const fn times(a: u8, b: u8) -> u8 {
+    let (mut z, mut i) = (0u8, 8);
+    while i > 0 {
+        i -= 1;
+        z = (z << 1) ^ ((z >> 7) * 0x1d) ^ ((b >> i & 1) * a);
+    }
+    z
 }
 fn divisor(degree: usize) -> Vec<u8> {
     let mut out = vec![0; degree];
@@ -97,6 +106,17 @@ fn remainder(data: &[u8], divisor: &[u8]) -> Vec<u8> {
         out.iter_mut().zip(divisor).for_each(|(o, d)| *o ^= times(*d, k));
     }
     out
+}
+
+/// A block with its error correction behind it.
+#[cfg(test)]
+pub(crate) fn with_checks(data: &[u8], checks: usize) -> Vec<u8> {
+    [data, &remainder(data, &divisor(checks))].concat()
+}
+
+/// Which squares of a code belong to its frame and not to the data, for versions up to 40.
+pub(crate) fn frame(version: usize) -> Vec<bool> {
+    Sheet::new(version).fixed
 }
 
 #[derive(Clone)]
@@ -214,7 +234,7 @@ fn marks(version: usize) -> Vec<usize> {
     let step = (version * 8 + n * 3 + 5) / (n * 4 - 4) * 2;
     std::iter::once(6).chain((0..n - 1).rev().map(|i| last - i * step)).collect()
 }
-fn masked(mask: usize, x: usize, y: usize) -> bool {
+pub(crate) fn masked(mask: usize, x: usize, y: usize) -> bool {
     match mask {
         0 => (x + y).is_multiple_of(2),
         1 => y.is_multiple_of(2),
