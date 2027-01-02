@@ -1096,3 +1096,5 @@ Not accepted = Neprijaté
 Takes effect at the next start = Prejaví sa pri ďalšom spustení
 The next step waits for it = Ďalší krok naň čaká
 The next step does not wait = Ďalší krok nečaká
+Close when you click elsewhere = Zavrieť po kliknutí inam
+Otherwise the chat, the workspaces and the settings stay until you close them = Inak čet, pracovné priestory a nastavenia zostanú, kým ich nezavriete

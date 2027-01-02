@@ -1096,3 +1096,5 @@ Not accepted = Nepriimta
 Takes effect at the next start = Įsigalios kitą kartą paleidus
 The next step waits for it = Kitas žingsnis jo laukia
 The next step does not wait = Kitas žingsnis nelaukia
+Close when you click elsewhere = Uždaryti spustelėjus kitur
+Otherwise the chat, the workspaces and the settings stay until you close them = Kitaip pokalbis, darbo sritys ir nustatymai lieka, kol juos uždarysite

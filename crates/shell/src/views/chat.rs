@@ -25,6 +25,8 @@ const HEAD: f32 = 34.0;
 const TEXT: f32 = 14.0;
 const CODE: f32 = 12.5;
 const SMALL: f32 = 12.0;
+/// The line with the time of a message.
+const WHEN: f32 = 18.0;
 /// Below the text in the field: the model, and the button that sends.
 const FOOT: f32 = 34.0;
 const THUMB: f32 = 52.0;
@@ -96,6 +98,11 @@ enum Part {
     /// Around what has to be read before something is done, with all of it in words.
     Card(String),
     Icon(char, Tone),
+    /// When it was said. `ends`: on the side where lines end.
+    When {
+        text: String,
+        ends: bool,
+    },
     /// The buttons of a card. They say what happens.
     Answers(u32, Deal),
 }
@@ -195,8 +202,30 @@ impl Build<'_> {
             }
         }
     }
+    /// When it was said, on a line of its own or what is left of one.
+    fn when(&mut self, s: &Said, x: f32, w: f32, h: f32, ends: bool) {
+        let text = moment(self.st, s.at);
+        if !text.is_empty() {
+            self.parts.push((rect(x, self.y, w - x, h), Part::When { text, ends }));
+            self.y += h;
+        }
+    }
     fn button(&mut self, x: f32, part: Part) {
         self.parts.push((rect(x, self.y, 26.0, 26.0), part));
+    }
+}
+
+/// The time of a message, with the day if that is another one.
+fn moment(st: &State, at: i64) -> String {
+    if at <= 0 {
+        return String::new();
+    }
+    let here = smooth_platform::util::to_local(at);
+    let (day, clock) = (Date::of(here), st.clock(smooth_core::date::minutes(here)));
+    if day == st.today() {
+        clock
+    } else {
+        format!("{} {clock}", smooth_platform::util::short_date(day))
     }
 }
 
@@ -234,6 +263,8 @@ fn asked(b: &mut Build, s: &Said, w: f32, last: bool) {
     } else {
         b.y += h;
     }
+    b.y += 2.0;
+    b.when(s, 0.0, w, WHEN, true);
 }
 fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
     let coming = s.state == Came::Coming;
@@ -289,7 +320,8 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
     }
     if done {
         // What was done is not done again, and the words before it lead to it.
-        return;
+        b.y += 4.0;
+        return b.when(s, 0.0, w, WHEN, false);
     }
     b.y += 4.0;
     let mut x = -6.0;
@@ -301,7 +333,12 @@ fn answered(b: &mut Build, s: &Said, w: f32, last: bool, pictures: bool) {
         b.button(x, Part::Again);
         x += 28.0;
     }
-    b.y += if x > 0.0 { 26.0 } else { 0.0 };
+    if s.at > 0 {
+        let (x, h) = if x > 0.0 { (x + 4.0, 26.0) } else { (0.0, WHEN) };
+        b.when(s, x, w, h, false);
+    } else if x > 0.0 {
+        b.y += 26.0;
+    }
 }
 
 /// What is done, in a word.
@@ -447,7 +484,7 @@ fn lay(st: &State, sh: &Shared, w: f32) -> f32 {
         let deeds: Vec<_> = s.deeds().map(|d| (d.no, format!("{:?}", d.stand), d.card.is_some() && st.live(d.id).is_some_and(Live::alive))).collect();
         let mut hash = DefaultHasher::new();
         deeds.hash(&mut hash);
-        (s.text(), s.pictures().collect::<Vec<_>>(), format!("{:?}", s.state), last, smooth_core::i18n::tr("Stopped")).hash(&mut hash);
+        (s.text(), s.pictures().collect::<Vec<_>>(), format!("{:?}", s.state), last, smooth_core::i18n::tr("Stopped"), moment(st, s.at)).hash(&mut hash);
         let stamp = hash.finish();
         if laid.all.get(n).is_some_and(|m| m.stamp == stamp) {
             continue;
@@ -726,7 +763,8 @@ pub fn body(ui: &mut Ui) {
         // All of it in one piece, for those who have it read to them.
         let s_text = s.text();
         if !s_text.is_empty() && s.state != Came::Coming {
-            ui.spot(rect(0.0, y, a.w - EDGE, m.h), &s_text, 0.0, Act::None).glow = None;
+            let spot = ui.spot(rect(0.0, y, a.w - EDGE, m.h), &s_text, 0.0, Act::None);
+            (spot.glow, spot.detail) = (None, moment(st, s.at));
         }
         for (r, part) in &m.parts {
             paint(ui, r.offset(0.0, y), part, n, s, chat.id);
@@ -757,6 +795,8 @@ fn paint(ui: &mut Ui, r: Rect, part: &Part, n: usize, s: &Said, id: u64) {
                 }
             }
         }
+        Part::When { text, ends: true } => ui.right(text, r, 11.5, 400, c.faint),
+        Part::When { text, .. } => ui.text(text, r, 11.5, 400, c.faint),
         Part::Sign(t) => ui.right(t, r, TEXT, 400, c.dim),
         Part::Bar => ui.p.fill(r, 1.5, c.line),
         Part::Rule => ui.p.fill(r, 0.5, c.line),
@@ -943,6 +983,20 @@ mod tests {
         for what in [(|p| matches!(p, Part::Copy)) as fn(&Part) -> bool, |p| matches!(p, Part::Again), |p| matches!(p, Part::Edit)] {
             assert!(has(&st, what));
         }
+    }
+    #[test]
+    fn a_message_says_when_it_was_written() {
+        let easel = Easel::new();
+        let mut st = state();
+        answer(&mut st, "Yes");
+        st.chat.all.hear(1, &Event::End(Why::Done), 3, true);
+        lay(&st, &easel.gfx.shared, 380.0);
+        let laid = st.chat.laid.borrow();
+        let sides: Vec<_> = laid.all.iter().flat_map(|m| &m.parts).filter_map(|p| if let Part::When { ends, .. } = &p.1 { Some(*ends) } else { None }).collect();
+        assert_eq!(sides, [true, false]);
+        drop(laid);
+        let now = smooth_platform::util::now();
+        assert!(moment(&st, 0).is_empty() && moment(&st, now).len() < moment(&st, now - 9 * 86_400).len(), "the day only if it is another one");
     }
     #[test]
     fn a_question_is_new_until_something_answers_it() {

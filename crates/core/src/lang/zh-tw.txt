@@ -1093,3 +1093,5 @@ Not accepted = 未接受
 Takes effect at the next start = 下次啟動時生效
 The next step waits for it = 下一步會等它完成
 The next step does not wait = 下一步不會等待
+Close when you click elsewhere = 按一下其他位置時關閉
+Otherwise the chat, the workspaces and the settings stay until you close them = 否則聊天、工作區和設定會一直開啟，直到你關閉它們

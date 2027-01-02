@@ -149,6 +149,8 @@ thread_local! {
     static LINES: Cell<Option<u32>> = const { Cell::new(None) };
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
     static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
+    /// The sides of a panel under the pointer that can be pulled.
+    static SIDE_CURSOR: Cell<(i8, i8)> = const { Cell::new((0, 0)) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
@@ -204,10 +206,27 @@ fn finger(w: WPARAM) -> bool {
 /// The pointer over text: a text cursor.
 pub fn text_cursor(on: bool) {
     if TEXT_CURSOR.replace(on) != on {
-        unsafe {
-            if let Ok(c) = LoadCursorW(None, if on { IDC_IBEAM } else { IDC_ARROW }) {
-                SetCursor(Some(c));
-            }
+        show_cursor();
+    }
+}
+/// The pointer over a side or a corner that can be pulled: arrows that say which way. (0, 0) for none.
+pub fn side_cursor(side: (i8, i8)) {
+    if SIDE_CURSOR.replace(side) != side {
+        show_cursor();
+    }
+}
+fn show_cursor() {
+    let shape = match SIDE_CURSOR.get() {
+        (0, 0) if TEXT_CURSOR.get() => IDC_IBEAM,
+        (0, 0) => IDC_ARROW,
+        (_, 0) => IDC_SIZEWE,
+        (0, _) => IDC_SIZENS,
+        (x, y) if x == y => IDC_SIZENWSE,
+        _ => IDC_SIZENESW,
+    };
+    unsafe {
+        if let Ok(c) = LoadCursorW(None, shape) {
+            SetCursor(Some(c));
         }
     }
 }
@@ -270,9 +289,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 push(Ev::Wheel(me, Wheel::new((w.0 >> 16) as i16 as i32), x, y));
             }
             WM_SETCURSOR => {
-                if let Ok(c) = LoadCursorW(None, if TEXT_CURSOR.get() { IDC_IBEAM } else { IDC_ARROW }) {
-                    SetCursor(Some(c));
-                }
+                show_cursor();
                 return LRESULT(1);
             }
             WM_MOUSEACTIVATE => return LRESULT(if takes_front(h) { MA_ACTIVATE } else { MA_NOACTIVATE } as isize),

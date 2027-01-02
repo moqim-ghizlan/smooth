@@ -1090,3 +1090,5 @@ Not accepted = स्वीकार नहीं किया गया
 Takes effect at the next start = अगली बार शुरू होने पर लागू होगा
 The next step waits for it = अगला चरण इसका इंतज़ार करता है
 The next step does not wait = अगला चरण इंतज़ार नहीं करता
+Close when you click elsewhere = कहीं और क्लिक करने पर बंद करें
+Otherwise the chat, the workspaces and the settings stay until you close them = वरना चैट, कार्यस्थान और सेटिंग तब तक खुले रहते हैं जब तक आप उन्हें बंद न करें

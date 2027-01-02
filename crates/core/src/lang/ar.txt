@@ -1099,3 +1099,5 @@ Not accepted = لم تتم الموافقة
 Takes effect at the next start = يسري عند التشغيل التالي
 The next step waits for it = الخطوة التالية تنتظرها
 The next step does not wait = الخطوة التالية لا تنتظر
+Close when you click elsewhere = الإغلاق عند النقر في مكان آخر
+Otherwise the chat, the workspaces and the settings stay until you close them = وإلا تبقى الدردشة ومساحات العمل والإعدادات مفتوحة حتى تغلقها

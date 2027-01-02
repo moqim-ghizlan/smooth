@@ -651,6 +651,19 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// A click elsewhere also closes the panels that have a cross.
+    pub close_outside: bool,
+    /// Those that were moved, by the name of their kind.
+    pub panels: BTreeMap<String, Stood>,
+}
+/// Where somebody has put a panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stood {
+    /// Its upper left corner on the screen, in units of the interface.
+    pub at: (f32, f32),
+    /// Only if that was changed too. Otherwise it goes on being as large as what is in it.
+    pub size: Option<(f32, f32)>,
 }
 
 /// Alt+Tab, unless it is left to Windows.
@@ -1335,6 +1348,8 @@ impl Default for General {
             second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
+            close_outside: true,
+            panels: BTreeMap::new(),
         }
     }
 }
@@ -1658,6 +1673,10 @@ impl Config {
         }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
+        self.general.panels.retain(|_, p| {
+            let (x, y, (w, h)) = (p.at.0, p.at.1, p.size.unwrap_or_default());
+            [x, y, w, h].iter().all(|n| n.is_finite())
+        });
         self.bar.repair();
         let mut seen = std::collections::HashSet::new();
         self.quick.tiles.retain(|t| seen.insert(*t));

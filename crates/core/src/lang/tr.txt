@@ -1094,3 +1094,5 @@ Not accepted = Kabul edilmedi
 Takes effect at the next start = Bir sonraki başlatmada geçerli olur
 The next step waits for it = Sonraki adım bunu bekler
 The next step does not wait = Sonraki adım beklemez
+Close when you click elsewhere = Başka bir yere tıklayınca kapat
+Otherwise the chat, the workspaces and the settings stay until you close them = Yoksa sohbet, çalışma alanları ve ayarlar siz kapatana kadar açık kalır

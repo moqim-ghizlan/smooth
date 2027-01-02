@@ -1095,3 +1095,5 @@ Not accepted = ไม่ได้รับการยอมรับ
 Takes effect at the next start = มีผลเมื่อเริ่มครั้งถัดไป
 The next step waits for it = ขั้นตอนถัดไปจะรอขั้นตอนนี้
 The next step does not wait = ขั้นตอนถัดไปจะไม่รอ
+Close when you click elsewhere = ปิดเมื่อคลิกที่อื่น
+Otherwise the chat, the workspaces and the settings stay until you close them = มิฉะนั้นแชท พื้นที่ทำงาน และการตั้งค่าจะเปิดอยู่จนกว่าคุณจะปิด

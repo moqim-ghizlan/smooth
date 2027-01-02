@@ -3,7 +3,7 @@
 use crate::ask::Audience;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
-use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{floats, in_the_middle, stands, stood, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::runs::RUNNING;
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
@@ -377,6 +377,10 @@ pub struct App {
     pub switch_cursor: Option<(i32, i32)>,
     /// Where and when a click opened the panel.
     pub opened: Option<((i32, i32), Instant)>,
+    /// Where and when a panel was taken hold of.
+    pub held: Option<((i32, i32), Instant)>,
+    /// A panel that stays open comes back when Start or the switcher, which has taken its place, is gone.
+    kept: Option<Panel>,
     /// The screen the windows to choose from were gathered for.
     pub switch_on: isize,
     /// The finger on a touch screen.
@@ -622,6 +626,8 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             opened: None,
+            held: None,
+            kept: None,
             switch_on: 0,
             finger: None,
             touched: None,
@@ -1190,7 +1196,7 @@ impl App {
             Tick::Regain => {
                 // It did not come back, so the panel would stay open without it.
                 let front = wins::foreground();
-                if self.shown.panel.is_some() && !self.soft && !self.panel().is_some_and(in_the_middle) && !self.screens.iter().any(|s| s.input == front) {
+                if self.shown.panel.is_some() && !self.soft && !self.panel().is_some_and(in_the_middle) && !self.stays_open() && !self.screens.iter().any(|s| s.input == front) {
                     self.close(false);
                 }
             }
@@ -1396,8 +1402,10 @@ impl App {
                 }
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
+                let menu = here(&self.shown.menu);
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) && !self.watches_run() {
+                let leaves = !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) && !self.watches_run();
+                if leaves {
                     // Only once: a game that wants the keyboard back must get it.
                     let opened = self.took_from_game.take().map(|t| t.elapsed());
                     if lost_to_nobody(opened, wins::minimized(self.before), clicked()) {
@@ -1405,14 +1413,21 @@ impl App {
                         self.after(Tick::Regain, 500);
                         return;
                     }
+                }
+                if leaves && !self.stays_open() {
                     self.close(false);
                 } else if !on {
-                    if here(&self.shown.menu) {
+                    if menu {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) {
+                    if self.stays_open() || matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
+                    }
+                    let front = wins::foreground();
+                    if self.stays_open() && !self.screens.iter().any(|s| s.input == front) {
+                        // Whoever has the keyboard now has chosen so, and nothing is given back later.
+                        self.before = 0;
                     }
                 }
             }
@@ -2910,6 +2925,11 @@ impl App {
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
+        // So do the others that stay. What has the keyboard counts, or one could not be opened over a game at all.
+        let left = foreground != self.before && self.shown.panel.as_ref().is_some_and(|p| self.covered.contains(&p.monitor) && wins::fullscreen(foreground) == Some(p.monitor));
+        if left && self.stays_open() {
+            self.close(false);
+        }
         self.aside();
     }
     /// Show as much of the bar on each screen as is wanted there.
@@ -2930,7 +2950,7 @@ impl App {
             // As the taskbar of Windows does, until somebody has looked.
             let called = away && !full && self.st.cfg.bar.on_alert && self.st.alerts(id) && !self.quiet();
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what) || stood(&self.st, &p.what).is_some());
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
@@ -3094,6 +3114,12 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
+        let over = |w: Option<&What>| matches!(w, Some(What::Start | What::Switcher));
+        if !over(Some(&what)) {
+            self.kept = None;
+        } else if !over(self.panel()) {
+            self.kept = self.shown.panel.clone().filter(|_| self.stays_open());
+        }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.theirs.replaced(self.shown.panel.as_ref().map(|p| &p.what), &what);
@@ -3306,7 +3332,22 @@ impl App {
         }
         self.before = 0;
         self.took_from_game = None;
+        self.shown.panel = self.kept.take().filter(|k| !self.game && self.screen(k.monitor).is_some());
         self.leave_to_game();
+    }
+    /// Whether the open panel stays there until somebody closes it, whatever else is clicked.
+    pub fn stays_open(&self) -> bool {
+        !self.st.cfg.general.close_outside && !self.soft && self.panel().is_some_and(|w| stands(w).is_some())
+    }
+    /// Something else comes forward: close what is open, unless it stays.
+    pub fn step_back(&mut self) {
+        if !self.stays_open() {
+            return self.close(false);
+        }
+        self.end_peek();
+        self.clear_tray_menu();
+        self.close_menu();
+        self.shown.tip = None;
     }
     /// While the switcher is open a click anywhere is about it, on every screen. It has no focus to lose that would tell of
     /// a click beside it.

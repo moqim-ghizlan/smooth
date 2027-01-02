@@ -237,6 +237,50 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
+/// The sides of a panel that are taken hold of at a point: -1 is left or up, 1 right or down. Both at a corner.
+pub fn side_at(r: Rect, x: f32, y: f32) -> (i8, i8) {
+    const RIM: f32 = 6.0;
+    const CORNER: f32 = 16.0;
+    if !r.contains(x, y) {
+        return (0, 0);
+    }
+    let side = |from: f32, to: f32, deep: f32| {
+        if from < deep {
+            -1
+        } else if to < deep {
+            1
+        } else {
+            0
+        }
+    };
+    let sides = |deep| (side(x - r.x, r.right() - x, deep), side(y - r.y, r.bottom() - y, deep));
+    match sides(CORNER) {
+        (0, _) | (_, 0) => sides(RIM),
+        both => both,
+    }
+}
+/// A panel whose sides were pulled so far. The others stay where they are, nothing leaves the `room`, and it does not get
+/// smaller than `least`.
+pub fn stretched(was: Rect, side: (i8, i8), by: (f32, f32), least: (f32, f32), room: Rect) -> Rect {
+    let along = |(from, len): (f32, f32), side: i8, by: f32, least: f32, (start, end): (f32, f32)| match side {
+        -1 => {
+            let to = from + len;
+            let from = (from + by).min(to - least).max(start);
+            (from, to - from)
+        }
+        1 => (from, (len + by).max(least).min(end - from)),
+        _ => (from, len),
+    };
+    let (x, w) = along((was.x, was.w), side.0, by.0, least.0, (room.x, room.right()));
+    let (y, h) = along((was.y, was.h), side.1, by.1, least.1, (room.y, room.bottom()));
+    rect(x.round(), y.round(), w.round(), h.round())
+}
+/// At that place as far as there is room.
+pub fn put(at: (f32, f32), (w, h): (f32, f32), room: Rect) -> Rect {
+    let (w, h) = (w.min(room.w), h.min(room.h));
+    rect(at.0.min(room.right() - w).max(room.x).round(), at.1.min(room.bottom() - h).max(room.y).round(), w, h)
+}
+
 /// Tight bounding box `(x, y, w, h)` covering `boxes`, clamped to `0..w` and `0..h`.
 /// Empty input yields `(0, 0, 1, 1)` so an input window stays tiny and never spans the screen.
 pub fn input_bounds(boxes: &[(i32, i32, i32, i32, i32)], w: i32, h: i32) -> (i32, i32, i32, i32) {
@@ -500,5 +544,22 @@ mod tests {
         assert_eq!(b, (400, 420, 1120, 660));
         assert!(b.2 < 1920 && b.3 < 1080);
         assert_eq!(input_bounds(&[(-40, 1030, 2000, 1120, 18)], 1920, 1080), (0, 1030, 1920, 50));
+    }
+    #[test]
+    fn a_panel_is_held_at_its_sides_and_corners() {
+        let r = rect(100.0, 100.0, 400.0, 300.0);
+        assert_eq!([side_at(r, 102.0, 250.0), side_at(r, 498.0, 250.0), side_at(r, 300.0, 103.0), side_at(r, 300.0, 397.0)], [(-1, 0), (1, 0), (0, -1), (0, 1)]);
+        assert_eq!([side_at(r, 110.0, 110.0), side_at(r, 490.0, 388.0)], [(-1, -1), (1, 1)], "a corner is easier to hit");
+        assert_eq!([side_at(r, 110.0, 250.0), side_at(r, 300.0, 250.0), side_at(r, 90.0, 250.0)], [(0, 0); 3]);
+    }
+    #[test]
+    fn a_pulled_panel_stays_on_the_screen_and_large_enough() {
+        let (r, least, room) = (rect(100.0, 100.0, 400.0, 300.0), (300.0, 200.0), rect(8.0, 8.0, 984.0, 784.0));
+        assert_eq!(stretched(r, (1, 1), (50.0, -20.0), least, room), rect(100.0, 100.0, 450.0, 280.0));
+        assert_eq!(stretched(r, (-1, 0), (-30.0, 90.0), least, room), rect(70.0, 100.0, 430.0, 300.0), "the other side stays");
+        assert_eq!(stretched(r, (-1, -1), (900.0, 900.0), least, room), rect(200.0, 200.0, 300.0, 200.0));
+        assert_eq!(stretched(r, (-1, 1), (-900.0, 900.0), least, room), rect(8.0, 100.0, 492.0, 692.0));
+        assert_eq!(put((5000.0, -5000.0), (400.0, 300.0), room), rect(592.0, 8.0, 400.0, 300.0));
+        assert_eq!(put((0.0, 0.0), (4000.0, 300.0), room), rect(8.0, 8.0, 984.0, 300.0), "on a smaller screen");
     }
 }

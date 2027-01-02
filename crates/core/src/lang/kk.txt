@@ -1095,3 +1095,5 @@ Not accepted = Қабылданбады
 Takes effect at the next start = Келесі іске қосқанда күшіне енеді
 The next step waits for it = Келесі қадам оны күтеді
 The next step does not wait = Келесі қадам күтпейді
+Close when you click elsewhere = Басқа жерді басқанда жабу
+Otherwise the chat, the workspaces and the settings stay until you close them = Әйтпесе чат, жұмыс кеңістіктері және параметрлер өзіңіз жапқанша ашық тұрады

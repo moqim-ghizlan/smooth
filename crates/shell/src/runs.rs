@@ -257,7 +257,7 @@ impl App {
     /// Close it if nobody uses it and nothing went wrong.
     pub fn run_seen(&mut self, active: bool) {
         if let Some(What::Run(id)) = self.panel() {
-            if !active && self.st.live(*id).is_none_or(|l| !l.starting() && l.failed().is_none() && !l.resists()) {
+            if !active && !self.stays_open() && self.st.live(*id).is_none_or(|l| !l.starting() && l.failed().is_none() && !l.resists()) {
                 self.close(false);
             }
         }

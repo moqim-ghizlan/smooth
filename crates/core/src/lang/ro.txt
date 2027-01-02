@@ -1092,3 +1092,5 @@ Not accepted = Neacceptat
 Takes effect at the next start = Se aplică de la următoarea pornire
 The next step waits for it = Pasul următor îl așteaptă
 The next step does not wait = Pasul următor nu așteaptă
+Close when you click elsewhere = Închide la clic în altă parte
+Otherwise the chat, the workspaces and the settings stay until you close them = Altfel, chatul, spațiile de lucru și setările rămân până le închizi

@@ -1093,3 +1093,5 @@ Not accepted = 承認されませんでした
 Takes effect at the next start = 次回の起動から有効になります
 The next step waits for it = 次のステップはこれを待ちます
 The next step does not wait = 次のステップは待ちません
+Close when you click elsewhere = ほかの場所をクリックしたら閉じる
+Otherwise the chat, the workspaces and the settings stay until you close them = オフにすると、チャット、ワークスペース、設定は閉じるまで開いたままになります

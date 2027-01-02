@@ -250,7 +250,8 @@ pub fn left() -> bool {
 }
 /// What the AI is told besides the question. Nothing about whoever asks, or the computer.
 fn system(today: Date, tools: bool) -> String {
-    let role = if tools { tools::role() } else { "" };
+    // Without them it would only say that it cannot, and nobody would find out that there is a switch.
+    let role = if tools { tools::role().into() } else { tools::without(&[tr("Settings"), tr("Assistant"), tr("The AI may manage my workspaces")].join(" → ")) };
     format!("You answer in the small chat panel of a desktop. Answer briefly and in the language of the user. Simple Markdown is shown. Today is {:04}-{:02}-{:02}.{role}", today.y, today.m, today.d)
 }
 
@@ -859,7 +860,13 @@ impl App {
                 self.set_field((!self.st.chat.list).then_some(Field::Chat));
             }
             Do::Large => {
-                self.set(|c| c.chat.large ^= true);
+                self.set(|c| {
+                    c.chat.large ^= true;
+                    // Whatever size it was pulled to.
+                    if let Some(p) = c.general.panels.get_mut("chat") {
+                        p.size = None;
+                    }
+                });
                 self.talk.down = !self.st.chat.away;
             }
             Do::Star(id) => {

@@ -1095,3 +1095,5 @@ Not accepted = Не принято
 Takes effect at the next start = Вступит в силу при следующем запуске
 The next step waits for it = Следующий шаг ждёт его
 The next step does not wait = Следующий шаг не ждёт
+Close when you click elsewhere = Закрывать по щелчку в другом месте
+Otherwise the chat, the workspaces and the settings stay until you close them = Иначе чат, рабочие пространства и настройки остаются, пока вы их не закроете

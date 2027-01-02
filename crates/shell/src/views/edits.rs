@@ -90,6 +90,10 @@ fn open_step<'a>(st: &State, w: &'a Workspace) -> Option<(usize, &'a Step, Kind)
     Some((n, s, Kind::of(&s.what)?))
 }
 
+/// Whether one step is open instead of the list of them.
+pub fn in_step(st: &State) -> bool {
+    st.edited().is_some_and(|w| open_step(st, &w).is_some())
+}
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let Some(w) = st.edited() else { return (W, 200.0) };
     let inner = match open_step(st, &w) {

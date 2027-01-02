@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
 use crate::drop::{self, Does, Hint, Load};
 use crate::jobs::Msg;
 use crate::layout::GAP;
-use crate::overlay::{in_the_middle, Cargo, Panel, Side, Slot};
+use crate::overlay::{in_the_middle, stands, Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{DragIcon, Place, Poke, Pull};
 use crate::ui::{g, Role};
@@ -12,7 +12,7 @@ use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
-use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
+use smooth_core::config::{Bar, General, Island, Scrolling, Stood, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
@@ -68,8 +68,22 @@ pub enum Grab {
     Window,
     /// Pressed beside the switcher, which is gone. Whoever lies there is not to get the release alone.
     Beside,
-    /// The settings, taken where there is nothing to click: where the pointer was, and how far from the middle they were.
-    Sheet((f32, f32), (f32, f32)),
+    /// A panel, taken where there is nothing to click or at a side.
+    Stand(Hold),
+}
+/// A panel that is moved or pulled larger.
+#[derive(Clone, Copy, Debug)]
+pub struct Hold {
+    kind: &'static str,
+    /// Where the pointer was, and the panel.
+    from: (f32, f32),
+    was: Rect,
+    /// The sides that are pulled, as `side_at` says. None while all of it moves.
+    side: (i8, i8),
+    /// Where it had been put before.
+    before: Option<Stood>,
+    /// A click alone does not take it out of its place.
+    moves: bool,
 }
 
 /// Where something from another program can go when it rests on something of the bar.
@@ -122,6 +136,8 @@ const APP_DRAG: f32 = 5.0;
 /// How long an app rests on another one before the folder of the two shows.
 const GROUP_DELAY: u64 = 220;
 const ISLAND_DRAG: f32 = 9.0;
+/// How far the pointer moves before a panel comes along.
+const PANEL_DRAG: f32 = 4.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
@@ -294,10 +310,7 @@ impl App {
             Grab::Island(i, grip) => self.drag_island(n, *i, at - grip),
             Grab::Window | Grab::Beside => {}
             Grab::Tray => self.drag_tray(),
-            Grab::Sheet(from, was) => {
-                let by = (was.0 + x - from.0, was.1 + y - from.1);
-                self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
-            }
+            Grab::Stand(hold) => self.pull_panel(n, *hold, (x, y)),
         }
     }
 
@@ -398,6 +411,7 @@ impl App {
     /// The pointer is at a point of screen `n`, or has left it.
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
+        win::side_cursor(at.map_or((0, 0), |at| self.side(n, at)));
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).filter(|(s, _)| self.modal_allows(*s)).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let edge = hit.zip(at).filter(|((_, s, _), (x, y))| self.screens[n].edge(*s, *x, *y).is_some()).map(|(h, _)| (h.0, h.1));
@@ -682,12 +696,16 @@ impl App {
         if self.shown.menu.is_none() && self.st.start_folder.is_some() && !matches!(hit, Some((Slot::Sheet, _))) {
             return self.show_folder(None);
         }
+        let side = if button == Button::Left { self.side(n, (x, y)) } else { (0, 0) };
+        if let (Some((slot, _)), true) = (hit, side != (0, 0)) {
+            return self.hold_panel(n, slot, (x, y), side);
+        }
         let Some((slot, place)) = hit else {
             // Between the islands of a bar in one piece. Next to a panel this is outside, as anywhere else.
             if self.screens[n].on_band(&self.st, x, y) {
                 if button == Button::Right {
                     self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
-                } else if !self.panel().is_some_and(in_the_middle) {
+                } else if !self.panel().is_some_and(in_the_middle) && !self.stays_open() {
                     self.close(true);
                 }
             }
@@ -699,15 +717,8 @@ impl App {
             return self.scroll_to(n, slot, y - d);
         }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
-            if slot == Slot::Sheet && button == Button::Left && matches!(self.screens[n].surface(Slot::Sheet).map(|s| &s.what), Some(What::Settings(_))) {
-                self.resume_tray_input(h);
-                self.set_field(None);
-                if wins::foreground() != h {
-                    self.keep_open(h);
-                }
-                win::capture(Some(h));
-                self.grab = Grab::Sheet((x, y), self.st.settings_at);
-                return;
+            if button == Button::Left && self.in_panel(n, slot) {
+                return self.hold_panel(n, slot, (x, y), (0, 0));
             }
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -734,7 +745,8 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) && wins::foreground() != h {
+        let back = slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit)) || self.stays_open() && self.in_panel(n, slot);
+        if back && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -764,6 +776,77 @@ impl App {
                 Grab::Press { win: h, slot, place, label: spot.label.clone(), window: window_of(&spot.act), button, shift: win::held(VK_SHIFT), x, y, drag, pin, take: spot.take }
             }
         };
+    }
+    /// Whether that is the open panel, and one that can be moved.
+    fn in_panel(&self, n: usize, slot: Slot) -> bool {
+        slot != Slot::Menu && self.screens[n].surface(slot).is_some_and(|s| stands(&s.what).is_some() && self.panel() == Some(&s.what))
+    }
+    /// The sides of the open panel somebody points at, to pull them.
+    fn side(&self, n: usize, (x, y): (f32, f32)) -> (i8, i8) {
+        // Asked with every move of the pointer, and mostly there is none.
+        if self.shown.menu.is_some() || !self.panel().is_some_and(|w| stands(w).is_some()) {
+            return (0, 0);
+        }
+        let slot = self.screens[n].hit(&self.st, x, y).map(|h| h.0).filter(|s| self.in_panel(n, *s));
+        slot.and_then(|s| self.screens[n].surface(s)).map_or((0, 0), |s| smooth_core::layout::side_at(s.rect, x, y))
+    }
+    /// Take the open panel in the hand. A second click puts it back where it was at first.
+    fn hold_panel(&mut self, n: usize, slot: Slot, from: (f32, f32), side: (i8, i8)) {
+        let Some((kind, was)) = self.screens[n].surface(slot).and_then(|s| Some((stands(&s.what)?, s.rect))) else { return };
+        let h = self.screens[n].input;
+        self.resume_tray_input(h);
+        self.set_field(self.home_field().filter(|f| *f != Field::Find));
+        if wins::foreground() != h {
+            self.keep_open(h);
+        }
+        let at = self.pointer();
+        let twice = self.held.replace((at, Instant::now())).is_some_and(|(from, when)| clicked_again(from, at, when.elapsed(), false));
+        if twice {
+            self.held = None;
+            self.set(|c| _ = c.general.panels.remove(kind));
+            self.dirty |= topic::VIEW;
+            return;
+        }
+        win::capture(Some(h));
+        self.grab = Grab::Stand(Hold { kind, from, was, side, before: self.st.cfg.general.panels.get(kind).copied(), moves: false });
+    }
+    fn pull_panel(&mut self, n: usize, mut hold: Hold, (x, y): (f32, f32)) {
+        let by = (x - hold.from.0, y - hold.from.1);
+        if !hold.moves && by.0.hypot(by.1) < PANEL_DRAG {
+            return;
+        }
+        let Some(p) = self.shown.panel.clone().filter(|p| stands(&p.what) == Some(hold.kind)) else { return };
+        hold.moves = true;
+        self.held = None;
+        self.grab = Grab::Stand(hold);
+        let room = crate::layout::all_room(self.screens[n].ctx);
+        let (r, size) = if hold.side == (0, 0) {
+            let r = smooth_core::layout::put((hold.was.x + by.0, hold.was.y + by.1), (hold.was.w, hold.was.h), room);
+            (r, hold.before.and_then(|b| b.size))
+        } else {
+            let r = smooth_core::layout::stretched(hold.was, hold.side, by, crate::overlay::least(&p.what), room);
+            (r, Some((r.w, r.h)))
+        };
+        // Written down when it is let go.
+        self.st.cfg.general.panels.insert(hold.kind.into(), Stood { at: (r.x, r.y), size });
+        if !self.screens[n].bring(&self.st, self.motion, &p) {
+            // It leaves its island with the next picture.
+            self.dirty |= topic::VIEW;
+        }
+    }
+    fn leave_panel(&mut self, hold: Hold) {
+        if !hold.moves {
+            return;
+        }
+        let all = &mut self.st.cfg.general.panels;
+        let now = match hold.before {
+            Some(b) => all.insert(hold.kind.into(), b),
+            None => all.remove(hold.kind),
+        };
+        if let Some(now) = now {
+            self.set(|c| _ = c.general.panels.insert(hold.kind.into(), now));
+        }
+        self.dirty |= topic::VIEW;
     }
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
@@ -868,6 +951,7 @@ impl App {
             }
             Grab::Window => self.drop_window(),
             Grab::Tray => self.drop_tray(false),
+            Grab::Stand(hold) => self.leave_panel(hold),
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -908,7 +992,8 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Tray => self.drop_tray(true),
-            Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
+            Grab::Stand(hold) => self.leave_panel(hold),
+            Grab::Text(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
         }
     }
 
@@ -1835,7 +1920,7 @@ impl App {
                 }
                 // The keyboard goes back to the same window as before.
                 let before = self.before;
-                self.close(false);
+                self.step_back();
                 self.before = before;
                 let from = self.screen(here).and_then(|s| {
                     let bar = s.surface(Slot::Bar(Island::Apps)).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
@@ -1926,7 +2011,7 @@ impl App {
             VK_D | VK_M => return self.show_desktop(),
             _ => return,
         };
-        self.close(false);
+        self.step_back();
         let (link, tools) = (self.link.clone(), self.st.cfg.tools.clone());
         util::thread("open", move || crate::acts::tell(&link, crate::acts::launch(&tools, &program), crate::acts::named(&program)));
     }
@@ -1980,7 +2065,7 @@ impl App {
         if !self.switch_all.is_empty() && self.panel() != Some(&What::Switcher) {
             self.clear_switch();
         } else {
-            self.close(false);
+            self.step_back();
         }
     }
     fn cancel_switch(&mut self) {

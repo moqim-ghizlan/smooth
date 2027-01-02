@@ -1094,3 +1094,5 @@ Not accepted = Inte godkänt
 Takes effect at the next start = Gäller från nästa start
 The next step waits for it = Nästa steg väntar på det
 The next step does not wait = Nästa steg väntar inte
+Close when you click elsewhere = Stäng när du klickar någon annanstans
+Otherwise the chat, the workspaces and the settings stay until you close them = Annars är chatten, arbetsytorna och inställningarna kvar tills du stänger dem

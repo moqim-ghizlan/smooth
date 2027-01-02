@@ -1093,3 +1093,5 @@ Not accepted = অনুমতি দেওয়া হয়নি
 Takes effect at the next start = পরের বার চালু হলে কার্যকর হবে
 The next step waits for it = পরের ধাপ এটির জন্য অপেক্ষা করে
 The next step does not wait = পরের ধাপ অপেক্ষা করে না
+Close when you click elsewhere = অন্য কোথাও ক্লিক করলে বন্ধ করো
+Otherwise the chat, the workspaces and the settings stay until you close them = নইলে চ্যাট, কাজের জায়গা আর সেটিংস তুমি বন্ধ না করা পর্যন্ত খোলা থাকে

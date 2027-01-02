@@ -112,20 +112,20 @@ impl App {
         let _ = self.to.net.send(c);
     }
     pub fn run_dialog(&mut self) {
-        self.close(false);
+        self.step_back();
         util::thread("run", || {
             taskbar::run_dialog();
         });
     }
     pub fn show_desktop(&mut self) {
-        self.close(false);
+        self.step_back();
         if !taskbar::toggle_desktop() {
             self.say(tr("Show desktop"), tr("That did not work"));
         }
     }
     /// Does something with the virtual desktops, or says that Windows did not take it.
     fn at_desks(&mut self, done: impl FnOnce() -> bool) {
-        self.close(false);
+        self.step_back();
         if !self.run.hands_off && !done() {
             self.say(tr("Virtual desktops"), tr("That did not work"));
         }
@@ -153,7 +153,7 @@ impl App {
                 let mut point = (at.x, at.y);
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if let Slot::Bar(i) = at.slot {
-                    if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i)) {
+                    if !self.stays_open() && self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i)) {
                         let was = self.screen(at.monitor).and_then(|s| s.island(i));
                         // The keyboard goes back to the same window, only later.
                         let before = self.before;
@@ -216,7 +216,7 @@ impl App {
             Act::Admin(id) => self.launch(id, true),
             Act::Jump(exe, args) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 let link = self.link.clone();
                 util::thread("launch", move || tell(&link, util::run(&exe, &args, false), named(&exe)));
             }
@@ -269,7 +269,7 @@ impl App {
             }),
             Act::Uninstall(id) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 if let Some(a) = self.st.app(&id).cloned() {
                     if matches!(a.remove, Remove::Package(_)) {
                         self.say(&tr("Uninstalling {}").replace("{}", &a.name), "");
@@ -735,7 +735,7 @@ impl App {
             Act::RunDialog => self.run_dialog(),
             Act::Terminal(admin) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 let link = self.link.clone();
                 util::thread("terminal", move || {
                     // Where Windows has no terminal of its own, there is PowerShell.
@@ -745,7 +745,7 @@ impl App {
             }
             Act::Url(u) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 let shot = u.starts_with("ms-screenclip:");
                 let (link, tools) = (self.link.clone(), self.st.cfg.tools.clone());
                 util::thread("open", move || {
@@ -893,7 +893,7 @@ impl App {
         let away = front.is_some_and(|i| wins::minimized(w[i]));
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
-                self.close(false);
+                self.step_back();
                 self.poke(id, Poke::Dip);
                 wins::minimize(w[i]);
             }
@@ -912,7 +912,7 @@ impl App {
         let id = self.st.sender_of(&aumid, app);
         let front = wins::foreground();
         self.expect();
-        self.close(false);
+        self.step_back();
         // A window that stays where it is has to be brought. A program that is only starting would open two.
         if !self.windows_behind(&id).is_empty() {
             self.unanswered = Some((id.clone(), front));
@@ -941,7 +941,7 @@ impl App {
     fn call_back(&mut self, id: &str, i: &tray::Icon) {
         let front = wins::foreground();
         self.expect();
-        self.close(false);
+        self.step_back();
         self.starts(id);
         let (x, y) = self.pointer();
         tray::click(i, tray::Click::Left, x, y, windows::Win32::Foundation::RECT { left: x, top: y, right: x + 1, bottom: y + 1 });
@@ -968,7 +968,7 @@ impl App {
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
-        self.close(false);
+        self.step_back();
         self.starts(&id);
         let (link, name, profile) = (self.link.clone(), self.st.app_name(&id), self.st.profile(&id).cloned());
         util::thread("launch", move || {
@@ -984,7 +984,7 @@ impl App {
     /// Files were dropped on an app: it opens them.
     pub fn open_files(&mut self, id: String, files: Vec<String>) {
         self.expect();
-        self.close(false);
+        self.step_back();
         self.starts(&id);
         let exe = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.exe.clone()).unwrap_or_default();
         let (link, name, profile) = (self.link.clone(), self.st.app_name(&id), self.st.profile(&id).cloned());

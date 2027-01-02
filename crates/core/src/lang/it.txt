@@ -1094,3 +1094,5 @@ Not accepted = Non accettato
 Takes effect at the next start = Avrà effetto dal prossimo avvio
 The next step waits for it = Il passaggio successivo lo attende
 The next step does not wait = Il passaggio successivo non attende
+Close when you click elsewhere = Chiudi con un clic altrove
+Otherwise the chat, the workspaces and the settings stay until you close them = Altrimenti la chat, le aree di lavoro e le impostazioni restano finché non le chiudi

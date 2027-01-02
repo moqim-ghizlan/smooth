@@ -254,12 +254,9 @@ pub fn corner(st: &State, ctx: Ctx, c: Corner, s: (f32, f32)) -> Rect {
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
-/// The same, moved away from the middle, but never off the screen. Also returns how far that was possible.
-pub fn aside(ctx: Ctx, s: (f32, f32), by: (f32, f32)) -> (Rect, (f32, f32)) {
-    let m = middle(ctx, s);
-    let within = |at: f32, room: f32| at.clamp(MARGIN, (room - MARGIN).max(MARGIN)).round();
-    let (x, y) = (within(m.x + by.0, ctx.w - m.w), within(m.y + by.1, ctx.h - m.h));
-    (rect(x, y, m.w, m.h), (x - m.x, y - m.y))
+/// Where a panel may go that somebody moves.
+pub fn all_room(ctx: Ctx) -> Rect {
+    rect(0.0, 0.0, ctx.w, ctx.h).inset(MARGIN, MARGIN)
 }
 
 #[cfg(test)]
@@ -579,15 +576,6 @@ mod tests {
             assert_eq!((panel.w, panel.h), size);
             assert!(panel.x >= margin && panel.right() <= ctx.w - margin);
         }
-    }
-    #[test]
-    fn moved_settings_stay_on_the_screen() {
-        let (ctx, _) = screen(1366.0, 768.0);
-        let (r, by) = aside(ctx, (880.0, 620.0), (0.0, 0.0));
-        assert_eq!((r, by), (middle(ctx, (880.0, 620.0)), (0.0, 0.0)));
-        let (r, by) = aside(ctx, (880.0, 620.0), (5000.0, -5000.0));
-        assert_eq!((r.right(), r.y), (ctx.w - MARGIN, MARGIN));
-        assert_eq!(aside(ctx, (880.0, 620.0), by).0, r, "it is remembered as far as it got");
     }
     #[test]
     fn titles_stand_next_to_the_icons_while_there_is_room() {

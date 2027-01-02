@@ -1097,3 +1097,5 @@ Not accepted = Не е прието
 Takes effect at the next start = Важи от следващото стартиране
 The next step waits for it = Следващата стъпка я изчаква
 The next step does not wait = Следващата стъпка не чака
+Close when you click elsewhere = Затваряне при щракване другаде
+Otherwise the chat, the workspaces and the settings stay until you close them = Иначе чатът, работните пространства и настройките остават, докато не ги затворите

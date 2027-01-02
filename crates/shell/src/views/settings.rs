@@ -368,6 +368,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "general.second_calendar",
             "general.replace_taskbar",
             "games.step_aside",
+            "general.close_outside",
             "tools.task_manager",
             "tools.file_manager",
             "tools.settings",
@@ -581,6 +582,7 @@ fn general(l: &mut List) {
     l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
     l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
     l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+    l.toggle(tr("Close when you click elsewhere"), tr("Otherwise the chat, the workspaces and the settings stay until you close them"), cfg.general.close_outside, |c| c.general.close_outside ^= true);
     stand_ins(l);
 }
 
@@ -1659,6 +1661,7 @@ mod tests {
         let stays = [
             "general.name",
             "general.welcomed",
+            "general.panels",
             "games.exes",
             "bar.pins",
             "bar.start_pins",

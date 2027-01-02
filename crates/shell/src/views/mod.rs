@@ -220,6 +220,14 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
 
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+    let own = own_size(st, sh, ctx, w);
+    let Some((wide, high)) = crate::overlay::stood(st, w).and_then(|s| s.size) else { return own };
+    let least = crate::overlay::least(w);
+    // The fields of a step do not scroll.
+    let low = if *w == What::Edit && edits::in_step(st) { own.1 } else { least.1 };
+    (wide.max(least.0).min(ctx.w - 24.0), high.max(low).min(ctx.h - 24.0))
+}
+fn own_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),

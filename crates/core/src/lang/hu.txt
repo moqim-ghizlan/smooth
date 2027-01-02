@@ -1091,3 +1091,5 @@ Not accepted = Nincs elfogadva
 Takes effect at the next start = A következő indításkor lép életbe
 The next step waits for it = A következő lépés megvárja
 The next step does not wait = A következő lépés nem vár
+Close when you click elsewhere = Bezárás, ha máshová kattint
+Otherwise the chat, the workspaces and the settings stay until you close them = Különben a csevegés, a munkaterületek és a beállítások nyitva maradnak, amíg be nem zárja őket

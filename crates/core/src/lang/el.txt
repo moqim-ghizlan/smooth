@@ -1094,3 +1094,5 @@ Not accepted = Δεν έγινε δεκτό
 Takes effect at the next start = Ισχύει από την επόμενη εκκίνηση
 The next step waits for it = Το επόμενο βήμα το περιμένει
 The next step does not wait = Το επόμενο βήμα δεν περιμένει
+Close when you click elsewhere = Κλείσιμο με κλικ αλλού
+Otherwise the chat, the workspaces and the settings stay until you close them = Αλλιώς η συνομιλία, οι χώροι εργασίας και οι ρυθμίσεις μένουν ανοιχτά μέχρι να τα κλείσετε

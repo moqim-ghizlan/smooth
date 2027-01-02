@@ -1097,3 +1097,5 @@ Not accepted = Nije prihvaćeno
 Takes effect at the next start = Vrijedi od sljedećeg pokretanja
 The next step waits for it = Sljedeći korak ga čeka
 The next step does not wait = Sljedeći korak ne čeka
+Close when you click elsewhere = Zatvori klikom drugdje
+Otherwise the chat, the workspaces and the settings stay until you close them = Inače chat, radni prostori i postavke ostaju dok ih ne zatvorite

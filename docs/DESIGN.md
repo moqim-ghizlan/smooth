@@ -737,6 +737,15 @@ place that holds the key and the only one that sends: `App::ask_ai` gives a numb
 - `web::send` works with the asynchronous side of WinHTTP, because a handle must not be closed while another thread is in a call with it.
   The thread that sends waits for a bell that `Stop` can ring too, and closes its handles itself.
 
+## Panels that are windows
+
+The settings, the chat and the pages of the workspaces have a cross, and can be moved and pulled larger (`overlay::stands`). Where somebody has put one is in `general.panels`, in units of the interface;
+its size only if that was changed too, so that a list goes on growing with what is in it. A panel that was moved floats, whatever the settings say about the others, and its island is an island again. A double click where there is nothing else
+puts it back. While it is pulled it follows the pointer without a spring, and it is written down once, when it is let go.
+
+With `general.close_outside` off those panels stay open until somebody closes them (`App::stays_open`). `step_back` is what anything calls that brings another program forward; `close` closes in any case.
+Start and the switcher take their place for as long as they are open (`App::kept`). Panels without a cross always close, or nobody could be rid of them with the mouse.
+
 ## The chat
 
 `core/chat.rs` decides what goes on and what is sent, `core/marks.rs` turns an answer into blocks, `shell/chat.rs` keeps the files and asks, and `views/chat.rs` draws.

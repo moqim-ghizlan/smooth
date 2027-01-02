@@ -1097,3 +1097,5 @@ Not accepted = Không được chấp nhận
 Takes effect at the next start = Có hiệu lực từ lần khởi động sau
 The next step waits for it = Bước tiếp theo chờ bước này
 The next step does not wait = Bước tiếp theo không chờ
+Close when you click elsewhere = Đóng khi bấm vào chỗ khác
+Otherwise the chat, the workspaces and the settings stay until you close them = Nếu không, trò chuyện, không gian làm việc và cài đặt vẫn mở cho đến khi bạn đóng

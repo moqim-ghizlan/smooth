@@ -1099,3 +1099,5 @@ Not accepted = پذیرفته نشد
 Takes effect at the next start = از اجرای بعدی اعمال می‌شود
 The next step waits for it = مرحله بعدی منتظر آن می‌ماند
 The next step does not wait = مرحله بعدی منتظر نمی‌ماند
+Close when you click elsewhere = بستن با کلیک در جای دیگر
+Otherwise the chat, the workspaces and the settings stay until you close them = وگرنه گپ، فضاهای کاری و تنظیمات تا وقتی آن‌ها را ببندید باز می‌مانند

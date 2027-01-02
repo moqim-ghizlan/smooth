@@ -1095,3 +1095,5 @@ Not accepted = Ikke godtatt
 Takes effect at the next start = Gjelder fra neste start
 The next step waits for it = Neste trinn venter på det
 The next step does not wait = Neste trinn venter ikke
+Close when you click elsewhere = Lukk når du klikker et annet sted
+Otherwise the chat, the workspaces and the settings stay until you close them = Ellers blir chatten, arbeidsområdene og innstillingene stående til du lukker dem
