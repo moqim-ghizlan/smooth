@@ -197,12 +197,20 @@ impl Workspaces {
         }
         done
     }
+    /// That name, or the next one like it that nobody has.
+    pub fn free(&self, name: &str) -> String {
+        let name = Self::named(name);
+        if self.get(&name).is_none() {
+            return name;
+        }
+        // The number behind it has to fit in as well.
+        let short: String = name.chars().take(Self::NAME - 4).collect();
+        (2..).map(|n| format!("{} {n}", short.trim_end())).find(|n| self.get(n).is_none()).unwrap_or(name)
+    }
     /// Another one like that, under the next name that is free. `None` if there is no room.
     pub fn copy(&mut self, id: u64) -> Option<String> {
         let was = self.by_id(id)?.clone();
-        // The number behind it has to fit in as well.
-        let short: String = was.name.chars().take(Self::NAME - 4).collect();
-        let name = (2..).map(|n| format!("{} {n}", short.trim_end())).find(|n| self.get(n).is_none())?;
+        let name = self.free(&was.name);
         self.keep(Workspace { id: 0, name: name.clone(), ..was }).then_some(name)
     }
     /// `false` if another one has that name.
@@ -376,6 +384,18 @@ mod tests {
         assert!(all.rename("Shop", &"x".repeat(40)));
         let long = all.copy(1).unwrap();
         assert!(long.ends_with("x 2") && all.get(&long).is_some());
+    }
+    #[test]
+    fn one_from_elsewhere_takes_no_name_from_another() {
+        let mut all = Workspaces::default();
+        assert_eq!(all.free(" Shop "), "Shop");
+        assert!(all.keep(starting("Shop")));
+        let mine = all.get("Shop").unwrap().clone();
+        let name = all.free("Shop ");
+        assert_eq!(name, "Shop 2");
+        assert!(all.keep(Workspace { id: 0, name, ..one("Shop") }));
+        assert_eq!((all.by_id(mine.id), all.iter().count()), (Some(&mine), 2));
+        assert_eq!(all.free("Shop"), "Shop 3");
     }
     #[test]
     fn a_change_is_all_or_nothing() {

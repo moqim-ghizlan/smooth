@@ -159,6 +159,13 @@ impl App {
     /// Somebody has read it and wants it. Nothing starts yet.
     pub fn allow_workspace(&mut self) {
         let Some(Review { mut workspace, .. }) = self.st.review.take() else { return };
+        // It may have another name by now, or somebody else has the one that was shown.
+        let there = self.st.workspaces.by_id(workspace.id).map(|w| w.name.clone());
+        let (new, name) = (there.is_none(), there.unwrap_or_else(|| self.st.workspaces.free(&workspace.name)));
+        if std::mem::replace(&mut workspace.name, name.clone()) != name && new {
+            let problems = workspace.problems(|_| true);
+            return self.review(workspace, problems);
+        }
         workspace.accepted = sum(&workspace);
         if !self.st.workspaces.keep(workspace) {
             return self.say(tr("Workspaces"), tr("There is no room for another one"));
@@ -177,7 +184,9 @@ impl App {
     }
     pub fn given(&mut self, w: Option<Workspace>) {
         match w {
-            Some(w) => {
+            Some(mut w) => {
+                // Never in the place of one that is there.
+                w.name = self.st.workspaces.free(&w.name);
                 let problems = w.problems(|_| true);
                 self.review(w, problems);
             }
