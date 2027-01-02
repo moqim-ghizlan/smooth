@@ -336,6 +336,7 @@ pub struct Config {
     pub ai: Ai,
     pub modes: Modes,
     pub screen_time: ScreenTimeCfg,
+    pub corners: Corners,
     pub tools: Tools,
 }
 
@@ -451,6 +452,59 @@ impl ScreenTimeCfg {
         self.limits.values_mut().for_each(|m| *m = DAY.min(*m));
         while self.limits.len() > MOST {
             self.limits.pop_last();
+        }
+    }
+}
+
+/// What happens when the pointer rests in a corner of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CornerAct {
+    #[default]
+    Nothing,
+    Start,
+    TaskView,
+    Desktop,
+    Lock,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Corners {
+    pub top_left: CornerAct,
+    pub bottom_left: CornerAct,
+    pub bottom_right: CornerAct,
+    /// Milliseconds the pointer has to rest there.
+    pub delay: u32,
+}
+impl Default for Corners {
+    fn default() -> Self {
+        Self { top_left: CornerAct::Nothing, bottom_left: CornerAct::Nothing, bottom_right: CornerAct::Nothing, delay: Self::DELAYS[1] }
+    }
+}
+impl Corners {
+    /// Those to choose from.
+    pub const DELAYS: [u32; 3] = [150, 300, 700];
+    pub fn of(&self, c: crate::corners::Corner) -> CornerAct {
+        match c {
+            crate::corners::Corner::TopLeft => self.top_left,
+            crate::corners::Corner::BottomLeft => self.bottom_left,
+            crate::corners::Corner::BottomRight => self.bottom_right,
+        }
+    }
+    pub fn of_mut(&mut self, c: crate::corners::Corner) -> &mut CornerAct {
+        match c {
+            crate::corners::Corner::TopLeft => &mut self.top_left,
+            crate::corners::Corner::BottomLeft => &mut self.bottom_left,
+            crate::corners::Corner::BottomRight => &mut self.bottom_right,
+        }
+    }
+}
+impl Config {
+    /// What this corner does now. One that touches the bar keeps what was chosen for it, but does nothing.
+    pub fn corner(&self, c: crate::corners::Corner) -> CornerAct {
+        if c.touches(self.bar.edge) {
+            CornerAct::Nothing
+        } else {
+            self.corners.of(c)
         }
     }
 }
@@ -1523,6 +1577,7 @@ impl Config {
             ai: section(&t, "ai"),
             modes: section(&t, "modes"),
             screen_time: section(&t, "screen_time"),
+            corners: section(&t, "corners"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1577,6 +1632,7 @@ impl Config {
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
+        self.corners.delay = self.corners.delay.clamp(100, 2000);
         self.screen_time.repair();
         self.modes.repair();
     }
@@ -1638,6 +1694,20 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn corners_do_nothing_unless_told() {
+        use crate::corners::Corner;
+        assert_eq!(Config::parse("").corners, Corners::default());
+        assert!(Corner::ALL.iter().all(|c| Config::default().corner(*c) == CornerAct::Nothing));
+        let c = Config::parse("[corners]\ntop_left = \"Explode\"\nbottom_left = \"Lock\"\nbottom_right = \"Desktop\"\ndelay = 0");
+        assert_eq!((c.corners.top_left, c.corners.bottom_left, c.corners.bottom_right, c.corners.delay), (CornerAct::Nothing, CornerAct::Lock, CornerAct::Desktop, 100));
+        assert_eq!(Config::parse("[corners]\ndelay = 999999").corners.delay, 2000);
+        assert_eq!(Config::parse(&c.text().unwrap()), c);
+        // The bar is at the bottom at first, and those corners are its own.
+        assert_eq!(c.corner(Corner::BottomRight), CornerAct::Nothing);
+        let top = Config { bar: Bar { edge: Edge::Top, ..c.bar.clone() }, ..c };
+        assert_eq!(top.corner(Corner::BottomRight), CornerAct::Desktop);
+    }
     #[test]
     fn a_reset_touches_only_what_it_names() {
         let mut c = Config::default();
