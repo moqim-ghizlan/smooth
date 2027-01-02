@@ -564,7 +564,12 @@ impl App {
         };
         let writer = {
             let link = link.clone();
-            store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
+            store::Writer::new(move |u| {
+                link.send(match u {
+                    store::Undone::Write(p) => Msg::NotSaved(p),
+                    store::Undone::Remove(p) => Msg::NotRemoved(p),
+                })
+            })
         };
         let start_now = st.now;
         let mut a = App {
@@ -1931,6 +1936,9 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             Msg::NotSaved(p) => self.not_saved(&p),
+            Msg::NotRemoved(p) => self.chat_not_removed(p),
+            Msg::ChatSaved(n) => self.chat_saved(n),
+            Msg::ChatFound(c) => self.chat_found(&c),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);

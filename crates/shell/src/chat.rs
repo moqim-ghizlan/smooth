@@ -138,6 +138,12 @@ pub struct Talk {
     chats: BTreeSet<u64>,
     pictures: BTreeSet<(u64, u32)>,
     index: bool,
+    /// Conversations the writer has not written yet, with the number of the last time it was given something of them.
+    unwritten: HashMap<u64, u64>,
+    times: u64,
+    /// What could not be deleted, and whether that was told.
+    left: BTreeSet<PathBuf>,
+    told: bool,
     /// The number of the next picture that is not sent yet.
     next: u32,
     /// Go to the end of the conversation once it is painted.
@@ -192,6 +198,10 @@ fn read_chat(id: u64) -> Option<Chat> {
     let path = chat_file(id);
     opens(&path).then(|| store::load_with::<Chat>(&path, vault::unseal_only)).filter(|c| !c.is_empty())
 }
+/// All that is in the folder.
+fn names() -> Vec<String> {
+    std::fs::read_dir(folder()).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect()
+}
 fn read_picture(id: u64, n: u32) -> Option<Vec<u8>> {
     vault::unseal_only(std::fs::read(picture_file(id, n)).ok()?).ok()
 }
@@ -243,14 +253,32 @@ impl App {
         self.save_chats();
         let c = &mut self.st.chat;
         (c.list, c.copied) = (false, None);
-        if self.talk.keeps {
-            c.all.close_others();
-            let held = |k: &(u64, u32)| k.0 == DRAFT || c.all.get(k.0).is_some();
-            self.talk.bytes.retain(|k, _| held(k));
-            c.looks.retain(|k, _| held(k));
-        }
+        self.close_chats();
         self.look_at_pictures();
         self.dirty |= topic::CHAT;
+    }
+    /// Lets go of the conversations that are on the disk by now.
+    fn close_chats(&mut self) {
+        let (c, t) = (&mut self.st.chat, &mut self.talk);
+        if !t.keeps {
+            return;
+        }
+        c.all.close_others(&t.chats.iter().chain(t.unwritten.keys()).copied().chain(t.pictures.iter().map(|k| k.0)).collect());
+        let held = |k: &(u64, u32)| k.0 == DRAFT || c.all.get(k.0).is_some();
+        t.bytes.retain(|k, _| held(k));
+        c.looks.retain(|k, _| held(k));
+    }
+    /// What failed of it was told before, and is to be written again.
+    pub fn chat_saved(&mut self, time: u64) {
+        self.talk.unwritten.retain(|_, t| *t > time);
+        self.close_chats();
+    }
+    pub fn chat_found(&mut self, c: &Chat) {
+        if self.talk.keeps {
+            self.st.chat.all.index.found(c);
+            self.talk.index = true;
+            self.dirty |= topic::CHAT;
+        }
     }
     /// Get small pictures for those that are on the screen.
     fn look_at_pictures(&self) {
@@ -295,9 +323,24 @@ impl App {
         }
         let path = folder().join(INDEX);
         let mut index: Index = if opens(&path) { store::load_with(&path, vault::unseal_only) } else { Index::default() };
-        let names = std::fs::read_dir(folder()).into_iter().flatten().flatten().map(|e| e.file_name());
-        let files: Vec<u64> = names.filter_map(|n| number(n.to_str()?)).collect();
-        index.mend(&files, read_chat);
+        let names: Vec<String> = names();
+        let files: Vec<u64> = names.iter().filter_map(|n| number(n)).collect();
+        let folders: Vec<u64> = names.iter().filter_map(|n| n.parse().ok()).collect();
+        let lost = index.mend(&files, &folders);
+        if !lost.is_empty() {
+            let link = self.link.clone();
+            util::thread("chats", move || {
+                for id in lost {
+                    if let Some(c) = read_chat(id) {
+                        link.send(Msg::ChatFound(Chat { id, ..c }));
+                    }
+                }
+            });
+        }
+        for id in &index.gone {
+            self.writer.remove(chat_file(*id));
+            self.writer.remove(folder().join(id.to_string()));
+        }
         self.st.chat.all = Chats::new(index);
         // What was being written when Smooth ended.
         let Some(s) = read_chat(DRAFT).and_then(|c| c.turns.into_iter().next()) else { return };
@@ -338,6 +381,11 @@ impl App {
         if !self.talk.loaded {
             return;
         }
+        for p in std::mem::take(&mut self.talk.left) {
+            if self.is_left(&p) {
+                self.writer.remove(p);
+            }
+        }
         if self.talk.open {
             // Smooth may end before the panel closes.
             self.st.chat.all.leave(util::now(), &self.talk.session);
@@ -346,9 +394,11 @@ impl App {
             return;
         }
         // The pictures first: a conversation that names one that is missing would be the worse half.
+        let time = self.talk.times + 1;
         for (id, n) in std::mem::take(&mut self.talk.pictures) {
             if let Some(b) = self.talk.bytes.get(&(id, n)) {
                 self.writer.write_sealed(picture_file(id, n), b.to_vec(), sealed);
+                self.talk.unwritten.insert(id, time);
             }
         }
         for id in std::mem::take(&mut self.talk.chats) {
@@ -361,6 +411,7 @@ impl App {
             };
             if let Ok(b) = bytes {
                 self.writer.write_sealed(chat_file(id), b, sealed);
+                self.talk.unwritten.insert(id, time);
             }
             self.talk.index = true;
         }
@@ -368,6 +419,49 @@ impl App {
             if let Ok(b) = serde_json::to_vec(&self.st.chat.all.index) {
                 self.writer.write_sealed(folder().join(INDEX), b, sealed);
             }
+        }
+        if self.talk.unwritten.values().any(|t| *t == time) {
+            self.talk.times = time;
+            let link = self.link.clone();
+            self.writer.then(move || link.send(Msg::ChatSaved(time)));
+        }
+    }
+    /// Whether a file that could not be deleted is still to go. Its name may belong to something new by now.
+    fn is_left(&self, path: &Path) -> bool {
+        let Ok(p) = path.strip_prefix(folder()) else { return false };
+        if !self.talk.keeps {
+            return true;
+        }
+        let (c, mut names) = (&self.st.chat, p.iter().filter_map(|n| n.to_str()));
+        match (names.next(), names.next()) {
+            (Some(id), Some(n)) => {
+                let Some((id, n)) = id.parse::<u64>().ok().zip(n.strip_suffix(".png").and_then(|n| n.parse().ok())) else { return true };
+                let used = |chat: &Chat| chat.turns.iter().flat_map(Said::pictures).any(|p| p == n);
+                if id == DRAFT {
+                    !c.pictures.contains(&n)
+                } else {
+                    c.all.index.gone.contains(&id) || c.all.get(id).is_some_and(|c| !used(c))
+                }
+            }
+            (Some(name), None) => match number(name).or(name.parse().ok()) {
+                Some(id) => c.all.index.gone.contains(&id) || number(name).is_some() && c.all.get(id).is_some_and(Chat::is_empty),
+                None => name != INDEX,
+            },
+            // All of it goes only while nothing is kept.
+            _ => false,
+        }
+    }
+    /// Something of it is still on the disk. It is tried again, and after the next start too.
+    pub fn chat_not_removed(&mut self, path: PathBuf) {
+        if !self.is_left(&path) {
+            return;
+        }
+        self.talk.left.insert(path);
+        if !std::mem::replace(&mut self.talk.told, true) {
+            self.say(tr("That did not work"), tr("Delete"));
+        }
+        if !self.waiting(Tick::ChatSave) {
+            self.after(Tick::ChatSave, 30_000);
         }
     }
     /// One of the files could not be written. `true` if it was one of these.
@@ -410,6 +504,8 @@ impl App {
             self.cancel(Tick::Chat);
         }
         self.talk.chats.remove(&id);
+        self.talk.unwritten.remove(&id);
+        self.talk.told = false;
         self.talk.pictures.retain(|k| k.0 != id);
         self.talk.bytes.retain(|k, _| k.0 != id);
         self.st.chat.looks.retain(|k, _| k.0 != id);
@@ -426,11 +522,13 @@ impl App {
         for id in all {
             self.forget_chat(id);
         }
-        if self.talk.sealed {
-            // Also what nobody could read any more. What is being written was not said yet, and stays.
-            self.writer.remove(folder());
-            self.talk.chats.insert(DRAFT);
-            self.talk.pictures.extend(self.st.chat.pictures.iter().map(|n| (DRAFT, *n)));
+        // Also what nobody could read any more. What is being written was not said yet, and stays.
+        for name in names().into_iter().filter(|_| self.talk.keeps) {
+            let id = number(&name).or(name.parse().ok());
+            if name != INDEX && id != Some(DRAFT) {
+                self.st.chat.all.index.gone.extend(id);
+                self.writer.remove(folder().join(name));
+            }
         }
         self.talk.index = true;
         self.save_chats();

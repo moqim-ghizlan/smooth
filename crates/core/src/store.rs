@@ -175,17 +175,27 @@ enum Job {
     /// Nothing is written where it cannot be sealed.
     WriteSealed(PathBuf, Vec<u8>, Open),
     Remove(PathBuf),
+    Then(Box<dyn FnOnce() + Send>),
     /// Says when everything before it is done.
     Done(Sender<()>),
 }
+/// What the disk did not do.
+#[derive(Debug, PartialEq)]
+pub enum Undone {
+    Write(PathBuf),
+    Remove(PathBuf),
+}
 impl Job {
-    /// Or which file could not be written.
-    fn run(self) -> Result<(), PathBuf> {
+    fn run(self) -> Result<(), Undone> {
         match self {
-            Job::Write(path, bytes, seal) => write_atomic(&path, &seal(bytes)).map_err(|_| path),
-            Job::WriteSealed(path, bytes, seal) => seal(bytes).and_then(|b| write_atomic(&path, &b)).map_err(|_| path),
-            Job::Remove(path) => {
-                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            Job::Write(path, bytes, seal) => write_atomic(&path, &seal(bytes)).map_err(|_| Undone::Write(path)),
+            Job::WriteSealed(path, bytes, seal) => seal(bytes).and_then(|b| write_atomic(&path, &b)).map_err(|_| Undone::Write(path)),
+            Job::Remove(path) => match if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) } {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Undone::Remove(path)),
+                _ => Ok(()),
+            },
+            Job::Then(f) => {
+                f();
                 Ok(())
             }
             Job::Done(to) => {
@@ -196,14 +206,14 @@ impl Job {
     }
 }
 impl Writer {
-    /// `failed` hears, on that thread, which file could not be written.
-    pub fn new(failed: impl Fn(&Path) + Send + 'static) -> Writer {
+    /// `failed` hears, on that thread, what could not be written or deleted.
+    pub fn new(failed: impl Fn(Undone) + Send + 'static) -> Writer {
         let (to, jobs) = channel::<Job>();
         // Without the thread `write` does it by itself.
         let _ = std::thread::Builder::new().name("writer".into()).spawn(move || {
             for job in jobs {
-                if let Err(path) = job.run() {
-                    failed(&path);
+                if let Err(u) = job.run() {
+                    failed(u);
                 }
             }
         });
@@ -227,6 +237,12 @@ impl Writer {
     /// Deletes a file, or a folder with all that is in it, after everything that was written before.
     pub fn remove(&self, path: PathBuf) {
         if let Err(SendError(job)) = self.0.send(Job::Remove(path)) {
+            let _ = job.run();
+        }
+    }
+    /// Calls `f` on that thread once all that was asked for before is done, or has failed.
+    pub fn then(&self, f: impl FnOnce() + Send + 'static) {
+        if let Err(SendError(job)) = self.0.send(Job::Then(Box::new(f))) {
             let _ = job.run();
         }
     }
@@ -411,24 +427,39 @@ mod tests {
     fn what_cannot_be_sealed_is_not_written_and_deleting_waits_its_turn() {
         let dir = std::env::temp_dir().join(format!("smooth-sealed-{}", std::process::id()));
         let (to, failed) = channel();
-        let w = Writer::new(move |p| to.send(p.to_path_buf()).unwrap());
+        let w = Writer::new(move |u| to.send(u).unwrap());
         w.write_sealed(dir.join("a"), b"a secret".to_vec(), |_| Err(std::io::ErrorKind::Unsupported.into()));
         w.write_sealed(dir.join("b"), b"a secret".to_vec(), |b| Ok(b.into_iter().rev().collect()));
         w.write_sealed(dir.join("c/1"), b"x".to_vec(), Ok);
         w.remove(dir.join("c"));
         w.remove(dir.join("never there"));
         w.finish();
-        assert_eq!(failed.try_recv(), Ok(dir.join("a")));
+        assert_eq!(failed.try_recv(), Ok(Undone::Write(dir.join("a"))));
         assert!(failed.try_recv().is_err());
         assert_eq!(std::fs::read(dir.join("b")).unwrap(), b"terces a");
         assert!(!dir.join("a").exists() && !dir.join("c").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
     #[test]
+    fn what_cannot_be_deleted_is_told_before_what_comes_next() {
+        let dir = std::env::temp_dir().join(format!("smooth-undone-{}", std::process::id()));
+        let (to, heard) = channel();
+        let then = to.clone();
+        let w = Writer::new(move |u| to.send(Some(u)).unwrap());
+        w.write(dir.join("a"), b"a".to_vec(), |b| b).unwrap();
+        // No file can have this name.
+        let bad = dir.join("a\0");
+        w.remove(bad.clone());
+        w.then(move || then.send(None).unwrap());
+        w.finish();
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), [Some(Undone::Remove(bad)), None]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
     fn the_last_of_many_writes_stays() {
         let dir = std::env::temp_dir().join(format!("smooth-writer-{}", std::process::id()));
         let (to, failed) = channel();
-        let w = Writer::new(move |p| to.send(p.to_path_buf()).unwrap());
+        let w = Writer::new(move |u| to.send(u).unwrap());
         for n in 0..20 {
             w.save(dir.join("a.json"), &n).unwrap();
         }
@@ -441,7 +472,7 @@ mod tests {
         let bad = dir.join("b.txt").join("c.json");
         w.save(bad.clone(), &1).unwrap();
         w.finish();
-        assert_eq!(failed.try_recv(), Ok(bad));
+        assert_eq!(failed.try_recv(), Ok(Undone::Write(bad)));
         // Going away waits too.
         w.save(dir.join("a.json"), &7).unwrap();
         drop(w);
