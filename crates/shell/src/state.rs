@@ -12,6 +12,7 @@ use smooth_core::habits::Habits;
 use smooth_core::i18n::{self, tr};
 use smooth_core::ics::Event;
 use smooth_core::jumps::Group;
+use smooth_core::later::{self, When};
 use smooth_core::lyrics::{self, Line};
 use smooth_core::quickadd;
 use smooth_core::release::{Release, Version};
@@ -22,6 +23,7 @@ use smooth_core::tasks::{Aside, Task};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+use smooth_platform::notify::Note;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -124,8 +126,8 @@ pub enum Menu {
     Limit(String),
     /// The question what of an event that comes back is to go, and the day it was asked on.
     Series(Rc<OwnEvent>, Date),
-    /// Whoever sent a notification, or only flashed.
-    Sender(String, bool),
+    /// Whoever sent a notification, or only flashed, and what it said.
+    Sender(String, bool, Option<Rc<Note>>),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// The virtual desktops.
@@ -334,6 +336,8 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    /// Say it again then.
+    Later(Rc<Note>, When),
     NotesDismiss(Vec<u32>),
     /// Show all notifications of a sender, or only the newest again.
     Unfold(String),
@@ -753,6 +757,8 @@ pub struct State {
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
+    /// Notifications that were put off.
+    pub later: later::List,
     pub habits: Habits,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -957,6 +963,7 @@ impl State {
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
+            later: Default::default(),
             habits: Default::default(),
             accounts: vec![],
             found: Default::default(),

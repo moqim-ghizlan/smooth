@@ -8,8 +8,10 @@ use crate::views::topic;
 use crate::win;
 use smooth_core::agents::Maker;
 use smooth_core::config::{Island, Several, Tool, Tools};
+use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::later::{self, When};
 use smooth_core::layout::Seat;
 use smooth_core::removal::Remove;
 use smooth_core::start::{StartPins, Tile};
@@ -84,6 +86,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::RestartExplorer
             | Act::Keyboard(_)
             | Act::SeriesDelete(..)
+            | Act::Later(..)
     )
 }
 
@@ -478,6 +481,7 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Later(n, when) => self.put_off(&n, when),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
                 self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));
@@ -956,6 +960,25 @@ impl App {
         if self.panel() == Some(&What::Start) {
             self.close(true);
         }
+    }
+    /// Say a notification again at another time. It goes only once that is sure.
+    fn put_off(&mut self, n: &notify::Note, when: When) {
+        // The clock of the menu may be a minute old.
+        let at = when.at(util::local_now());
+        if !crate::views::note::can_wait(n) {
+            return;
+        }
+        let l = later::Later { at, app: n.app.clone(), aumid: n.aumid.clone(), title: n.title.clone(), body: n.body.clone(), source: n.source.clone() };
+        if !self.st.later.add(l) {
+            return self.say(tr("Later"), tr("There is no room for another one"));
+        }
+        self.unsaved.later = true;
+        self.after(Tick::Save, 400);
+        // Without a number there may be another one on show by now.
+        if n.id != 0 || self.st.toast.as_ref().is_some_and(|t| t.note.id == 0 && (&t.note.title, &t.note.body) == (&n.title, &n.body)) {
+            self.dismiss(n.id);
+        }
+        self.say(tr("Later"), &self.st.when(Date::of(at), Some(minutes(at))));
     }
     fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.

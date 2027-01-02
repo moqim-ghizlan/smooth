@@ -213,6 +213,7 @@ const CONFIG: &str = "config.toml";
 const TODOS: &str = "todos.json";
 const OWN: &str = "events.json";
 const STASH: &str = "stash.json";
+const LATER: &str = "later.json";
 const SCREEN: &str = "screen.json";
 const HABITS: &str = "habits.json";
 
@@ -235,6 +236,7 @@ pub struct Unsaved {
     pub todos: bool,
     pub own: bool,
     pub stash: bool,
+    pub later: bool,
     pub screen: bool,
     pub habits: bool,
 }
@@ -520,6 +522,8 @@ impl App {
         st.own = store::load(&file(OWN));
         st.stash = store::load_with(&file(STASH), vault::unseal);
         st.stash.most = Some(st.cfg.feeds.remember);
+        st.later = store::load_with(&file(LATER), vault::unseal);
+        st.later.mend(util::local_now());
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
         st.contrast = util::contrast();
@@ -1014,6 +1018,7 @@ impl App {
                 self.power();
                 self.look_at_keyboard();
                 self.screen_time();
+                self.say_again();
                 self.limit_passed();
                 self.expire_clips();
                 let into = SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
@@ -3771,6 +3776,26 @@ impl App {
         let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
         self.say_long(&title, &body, To::Event(link));
     }
+    /// Would nobody see what the pill says now, because of something that is full screen?
+    fn unseen(&self) -> bool {
+        let covered = |m: isize| self.covered.contains(&m);
+        self.game || !self.st.cfg.alerts.over_full && self.teller().map_or_else(|| self.screens.iter().all(|s| covered(s.m.id)), covered)
+    }
+    /// Say the next notification that was put off until now. It was asked for, so it comes even if the others are not shown,
+    /// but it waits for a moment when it is seen, and seen by nobody else.
+    fn say_again(&mut self) {
+        if self.st.later.is_empty() || self.st.toast.is_some() || self.asleep || self.quiet() || self.unseen() {
+            return;
+        }
+        let Some(l) = self.st.later.due(self.st.now) else { return };
+        self.say_long(&l.title, &l.body, To::Sender);
+        if let Some(t) = &mut self.st.toast {
+            (t.note.app, t.note.aumid, t.note.source) = (l.app, l.aumid, l.source);
+        }
+        let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
+        self.unsaved.later = true;
+        self.after(Tick::Save, 400);
+    }
     /// Say something that somebody who has just left the desk should still find.
     fn say_long(&mut self, title: &str, body: &str, to: To) {
         self.say(title, body);
@@ -3998,6 +4023,9 @@ impl App {
         if u.stash {
             ok &= serde_json::to_vec(&st.stash).is_ok_and(|b| to.write(file(STASH), b, vault::seal).is_ok());
         }
+        if u.later {
+            ok &= serde_json::to_vec(&st.later).is_ok_and(|b| to.write(file(LATER), b, vault::seal_or_drop).is_ok());
+        }
         if u.screen {
             ok &= to.save(file(SCREEN), &st.screen).is_ok();
         }
@@ -4018,6 +4046,7 @@ impl App {
             Some(TODOS) => u.todos = true,
             Some(OWN) => u.own = true,
             Some(STASH) => u.stash = true,
+            Some(LATER) => u.later = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
             _ => return,

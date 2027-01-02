@@ -4,8 +4,10 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
+use smooth_core::date::minutes;
 use smooth_core::i18n::{pair, tr};
 use smooth_core::jumps;
+use smooth_core::later::When;
 use smooth_core::removal::{self, Remove};
 use smooth_core::start::Tile;
 use smooth_core::stash::StashKind;
@@ -347,8 +349,21 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             rows
         }
-        Menu::Sender(id, flash) => {
-            let mut v = vec![i(if st.cfg.alerts.muted.contains(id) { g::CHECK } else { g::MUTE }, &tr("Keep {} quiet").replace("{}", &st.app_name(id)), Act::Hush(id.clone(), false))];
+        Menu::Sender(id, flash, note) => {
+            let mut v = vec![];
+            if let Some(n) = note.as_ref().filter(|n| super::note::can_wait(n)) {
+                let line = |w: When| {
+                    let label = match w {
+                        When::Hour => tr("In an hour"),
+                        When::Evening => tr("This evening"),
+                        When::Morning => tr("Tomorrow morning"),
+                    };
+                    i(g::CLOCK, &format!("{label} · {}", st.clock(minutes(w.at(st.now)))), Act::Later(n.clone(), w))
+                };
+                v.extend(When::choices(st.now).into_iter().map(line));
+                v.push(None);
+            }
+            v.push(i(if st.cfg.alerts.muted.contains(id) { g::CHECK } else { g::MUTE }, &tr("Keep {} quiet").replace("{}", &st.app_name(id)), Act::Hush(id.clone(), false)));
             if *flash {
                 v.push(i(g::HIDE, tr("Ignore when it flashes"), Act::Hush(id.clone(), true)));
             }
@@ -547,6 +562,47 @@ mod tests {
         assert_eq!(ends(Menu::App("a".into())), [100, 200]);
         assert_eq!((ends(Menu::One("a".into(), 10)), ends(Menu::One("a".into(), 11))), (vec![100], vec![200]));
         assert!(ends(Menu::One("a".into(), 13)).is_empty(), "one that is gone takes no other along");
+    }
+    #[test]
+    fn a_login_code_cannot_be_put_off() {
+        use smooth_core::date::Date;
+        let mut st = crate::ui::tests::state();
+        st.now = Date::new(2027, 1, 2).at(10 * 60);
+        let note = |title: &str, body: &str| smooth_platform::notify::Note {
+            id: 7,
+            app: "Mail".into(),
+            aumid: "mail".into(),
+            title: title.into(),
+            body: body.into(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            asks: false,
+        };
+        let all = |st: &State, n| {
+            let Some(Act::Open(What::Menu(m))) = crate::views::note::about(st, &n, false) else { panic!("no menu") };
+            items(st, crate::ui::tests::screen(1080.0), &m).into_iter().flatten().filter(|i| matches!(i.act, Act::Later(..))).map(|i| i.label).collect::<Vec<_>>()
+        };
+        assert_eq!(all(&st, note("Anna", "Dinner?")), ["In an hour · 11:00", "This evening · 19:00", "Tomorrow morning · 9:00"]);
+        assert!(all(&st, note("Bank", "Your code is 482913")).is_empty());
+        assert!(all(&st, note("", "")).is_empty());
+        st.now += 9 * 3600;
+        assert_eq!(all(&st, note("Anna", "Dinner?")).len(), 2);
+    }
+    #[test]
+    fn a_limit_of_ones_own_is_among_the_others() {
+        let mut st = crate::ui::tests::state();
+        let chosen = |st: &State| {
+            let all: Vec<_> = items(st, crate::ui::tests::screen(1080.0), &Menu::Limit("a".into())).into_iter().flatten().filter(|i| matches!(i.act, Act::Set(_))).collect();
+            (all.len(), all.iter().find(|i| i.glyph == g::CHECK).map(|i| i.label.clone()))
+        };
+        assert_eq!(chosen(&st), (5, Some("Off".into())));
+        st.cfg.screen_time.limits.insert("a".into(), 60);
+        assert_eq!(chosen(&st), (5, Some("1h 0m".into())));
+        st.cfg.screen_time.limits.insert("a".into(), 45);
+        assert_eq!(chosen(&st), (6, Some("45m".into())));
     }
     #[test]
     fn several_programs_under_one_icon_are_named_before_they_end() {
