@@ -873,7 +873,9 @@ pub fn choose_tool(link: &Link, t: Tool) {
 }
 
 /// Write the settings into a file the user chooses.
-pub fn keep_settings(link: &Link, cfg: Config) {
+pub fn keep_settings(link: &Link, mut cfg: Config) {
+    // Another computer does not begin in the middle of an evening.
+    cfg.use_mode(None);
     let link = link.clone();
     thread("settings", move || {
         if let Some(p) = crate::pick::settings(true) {

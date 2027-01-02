@@ -189,9 +189,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
             }
+            v.extend([i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))), i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands)))]);
+            if !st.cfg.modes.list.is_empty() {
+                v.push(i(g::LAYERS, tr("Mode"), Act::Open(What::Menu(Menu::Modes))));
+            }
             v.extend([
-                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
-                i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
@@ -368,6 +370,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::HIDE, tr("Ignore when it flashes"), Act::Hush(id.clone(), true)));
             }
             v
+        }
+        Menu::Modes => {
+            let now = st.cfg.mode().map(|m| &m.name);
+            let line = |to: Option<&String>, label: &str| i(if now == to { g::CHECK } else { NONE }, label, Act::UseMode(to.cloned()));
+            std::iter::once(line(None, tr("Off"))).chain(st.cfg.modes.list.iter().map(|m| line(Some(&m.name), &m.name))).collect()
         }
         Menu::Limit(id) => {
             let now = st.cfg.screen_time.limits.get(id).copied().unwrap_or(0);

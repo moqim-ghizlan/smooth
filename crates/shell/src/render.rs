@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Mode, Several, Showing, StartButton, StartSize, Tile};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -465,6 +465,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Menu(Menu::App("Notes".into()))
         }
         "menu-limit" => What::Menu(Menu::Limit(st.cfg.screen_time.limits.keys().next()?.clone())),
+        "menu-modes" => {
+            modes(st);
+            What::Menu(Menu::Modes)
+        }
+        "quick-mode" => {
+            modes(st);
+            st.cfg.quick.tiles.push(Tile::Mode);
+            What::Quick(Quick::Main)
+        }
+        "settings-mode" => {
+            modes(st);
+            What::Settings(Page::Islands)
+        }
         "menu-limits" => What::Menu(Menu::Limits),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {
@@ -603,6 +616,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
+/// A mode that leaves islands out and is quiet, and another one.
+fn modes(st: &mut State) {
+    let mode = |name: &str, without: &[Island], quiet| Mode { name: name.into(), without: without.into(), quiet, ..Default::default() };
+    st.cfg.modes.list = vec![mode("Work", &[Island::Github, Island::Wallpaper], false), mode("A quiet evening with a film and friends", &[Island::Cpu, Island::Memory, Island::Disk], true)];
+    st.cfg.use_mode(Some("A quiet evening with a film and friends"));
+}
 /// Somebody pays for more than one plan, all of them on the bar.
 fn many(st: &mut State) {
     let utc = os::util::now();

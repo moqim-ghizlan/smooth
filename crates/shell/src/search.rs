@@ -250,6 +250,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
     }
+    for m in &st.cfg.modes.list {
+        // By its name, or to see all of them.
+        if let Some(s) = score(&m.name).max(score(tr("Mode"))) {
+            let on = st.cfg.mode() == Some(m);
+            v.push(hit(&pair(tr("Mode"), &m.name), if on { tr("On") } else { smooth_core::APP }, IconRef::Glyph(g::LAYERS), tr("Command"), Act::UseMode((!on).then(|| m.name.clone())), s - 30));
+        }
+    }
     // "Windows recovery" is the page "Recovery", while "Windows Update" has it in its name.
     let bare = q.get(..8).filter(|w| w.eq_ignore_ascii_case("windows ")).map(|w| q[w.len()..].trim_start());
     for (name, also, url, glyph) in PAGES {
@@ -432,6 +439,16 @@ mod tests {
         for (q, kind) in [("chrome", "App"), ("shut down", "Command"), ("display", "Settings")] {
             assert_eq!(results(&st, q)[0].kind, kind, "{q}");
         }
+    }
+    #[test]
+    fn modes_are_found_by_their_names() {
+        let mut st = state();
+        st.cfg.modes.list = ["Work", "Evening"].map(|n| smooth_core::config::Mode { name: n.into(), ..Default::default() }).into();
+        assert!(matches!(&first(&st, "evening").act, Act::UseMode(Some(n)) if n == "Evening"));
+        st.cfg.use_mode(Some("Evening"));
+        let h = first(&st, "evening");
+        assert!(matches!(h.act, Act::UseMode(None)) && h.sub == "On", "the same again leaves it");
+        assert_eq!(results(&st, "mode").iter().filter(|h| matches!(h.act, Act::UseMode(_))).count(), 2);
     }
     #[test]
     fn an_app_hidden_from_the_bar_can_be_pinned_there_again() {

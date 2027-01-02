@@ -635,6 +635,7 @@ Without them only the pinned ones; search still finds everything = Αλλιώς 
 Good to know = Καλό να ξέρεις
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = Γράψε μια πράξη για να υπολογιστεί, «χρονοδιακόπτης 10» για να ξεκινήσει χρονοδιακόπτης ή «yt», «gh», «wiki» ή «maps» και μερικές λέξεις για αναζήτηση εκεί.
 Do not disturb = Μην ενοχλείτε
+Changed by the mode {} = Άλλαξε από τη λειτουργία {}
 New ones wait quietly in the home panel = Οι νέες περιμένουν ήσυχα στον αρχικό πίνακα
 Quiet while the screen is shared = Ησυχία όσο η οθόνη είναι κοινόχρηστη
 Or recorded, or shown the same by a projector = Ή όταν γίνεται εγγραφή της ή προβάλλεται ίδια σε προβολέα

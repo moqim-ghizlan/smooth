@@ -87,6 +87,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::Keyboard(_)
             | Act::SeriesDelete(..)
             | Act::Later(..)
+            | Act::UseMode(_)
     )
 }
 
@@ -524,6 +525,14 @@ impl App {
                 self.note_down(e, todo);
                 // It was a free sentence: whoever typed it can see at a glance how it was taken.
                 self.say(&title, &when);
+            }
+            Act::UseMode(name) => {
+                if self.panel() == Some(&What::Start) {
+                    self.close(true);
+                }
+                self.set(|c| c.use_mode(name.as_deref()));
+                let now = self.st.cfg.mode().map_or(tr("Off").to_string(), |m| m.name.clone());
+                self.say(tr("Mode"), &now);
             }
             Act::Forecast(n) => {
                 self.st.forecast = n;

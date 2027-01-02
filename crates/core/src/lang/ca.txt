@@ -639,6 +639,7 @@ Without them only the pinned ones; search still finds everything = Si ho desacti
 Good to know = Bo de saber
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = Escriu una operació per calcular-ne el resultat, «temporitzador 10» per iniciar un temporitzador, o «yt», «gh», «wiki» o «maps» i unes paraules per cercar-hi.
 Do not disturb = No molestis
+Changed by the mode {} = Canviat pel mode {}
 New ones wait quietly in the home panel = Les noves s'esperen en silenci al tauler d'inici
 Quiet while the screen is shared = Silenci mentre es comparteix la pantalla
 Or recorded, or shown the same by a projector = O mentre es grava o es projecta duplicada

@@ -634,6 +634,7 @@ Without them only the pinned ones; search still finds everything = এগুল�
 Good to know = জেনে রাখো
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = হিসাব করতে অঙ্ক লেখো, টাইমার চালাতে “টাইমার 10”, আর “yt”, “gh”, “wiki” বা “maps” লিখে কয়েকটা শব্দ দিলে সেখানে খুঁজবে।
 Do not disturb = বিরক্ত করো না
+Changed by the mode {} = {} মোড এটা বদলেছে
 New ones wait quietly in the home panel = নতুনগুলো হোম প্যানেলে চুপচাপ অপেক্ষা করে
 Quiet while the screen is shared = স্ক্রিন শেয়ারের সময় নীরব
 Or recorded, or shown the same by a projector = রেকর্ড করার বা প্রজেক্টরে একই ছবি দেখানোর সময়ও

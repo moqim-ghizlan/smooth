@@ -122,6 +122,8 @@ pub enum Menu {
     /// How much of the limits is on the bar.
     Limits,
     Stash(u64),
+    /// The modes somebody has made.
+    Modes,
     /// How long an app may be in front before the pill says so.
     Limit(String),
     /// The question what of an event that comes back is to go, and the day it was asked on.
@@ -351,6 +353,8 @@ pub enum Act {
     /// Note down what was typed in Start. Without a time: whether it is a thing to do, or an event of the whole day.
     /// The words and not what they mean, as that is another day after midnight.
     Jot(String, bool),
+    /// The mode of that name, or none.
+    UseMode(Option<String>),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -1263,7 +1267,7 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key))
+        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !self.cfg.hides(*i))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -1716,6 +1720,23 @@ pub mod tests {
         // Alone, a screen without a clock would be the only one there is.
         st.displays.remove(0);
         assert_eq!((st.hide_on(2), st.islands_on(2).count(), st.only()), (Hide::Never, 7, None));
+    }
+    #[test]
+    fn a_mode_leaves_islands_out_on_every_screen() {
+        let mut st = with(vec![]);
+        let display = |monitor, key: &str| Display { monitor, key: key.into(), name: key.into() };
+        st.displays = vec![display(1, "desk"), display(2, "tv")];
+        st.cfg.bar.order = vec![Island::Memory, Island::Cpu, Island::Status, Island::Pill, Island::Apps];
+        (st.cfg.bar.left, st.cfg.bar.right) = (vec![], vec![]);
+        st.cfg.bar.on_screen("tv", |s| s.without = vec![Island::Cpu]);
+        let shown = |st: &State| [1, 2].map(|m| st.islands_on(m).collect::<Vec<_>>());
+        let first = shown(&st);
+        st.cfg.modes.list = vec![smooth_core::config::Mode { name: "Work".into(), without: vec![Island::Memory], ..Default::default() }];
+        assert_eq!(shown(&st), first);
+        st.cfg.use_mode(Some("Work"));
+        assert_eq!(shown(&st), [vec![Island::Cpu, Island::Status, Island::Pill, Island::Apps], vec![Island::Status, Island::Pill, Island::Apps]]);
+        st.cfg.use_mode(None);
+        assert_eq!(shown(&st), first);
     }
     #[test]
     fn the_calendar_turns_by_what_it_shows() {

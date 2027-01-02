@@ -633,6 +633,7 @@ Without them only the pinned ones; search still finds everything = Altfel doar c
 Good to know = Bine de știut
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = Scrie un calcul ca să afli rezultatul, „timer 10” ca să pornești un temporizator sau „yt”, „gh”, „wiki” ori „maps” și câteva cuvinte ca să cauți acolo.
 Do not disturb = Nu deranja
+Changed by the mode {} = Schimbat de modul {}
 New ones wait quietly in the home panel = Cele noi așteaptă în liniște în panoul Acasă
 Quiet while the screen is shared = Liniște cât timp ecranul este partajat
 Or recorded, or shown the same by a projector = Sau înregistrat, sau arătat la fel de un proiector

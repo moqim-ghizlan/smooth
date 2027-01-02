@@ -641,6 +641,7 @@ Without them only the pinned ones; search still finds everything = عند الت
 Good to know = نصيحة
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = اكتب عملية لحسابها أو «مؤقت 10» لبدء مؤقت. للبحث في موقع اكتب yt أو gh أو wiki أو maps ثم كلمات البحث.
 Do not disturb = عدم الإزعاج
+Changed by the mode {} = غيّره الوضع {}
 New ones wait quietly in the home panel = تصل الإشعارات بصمت إلى اللوحة الرئيسية
 Quiet while the screen is shared = الصمت أثناء مشاركة الشاشة
 Or recorded, or shown the same by a projector = أو تسجيلها أو عرضها بجهاز إسقاط

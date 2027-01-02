@@ -565,6 +565,14 @@ fn stand_ins(l: &mut List) {
     }
 }
 
+/// Why a setting does not do what it says.
+fn by_mode(m: Option<&smooth_core::config::Mode>) -> Option<String> {
+    Some(tr("Changed by the mode {}").replace("{}", &m?.name))
+}
+fn hidden(cfg: &Config, i: Island) -> Option<String> {
+    by_mode(cfg.mode().filter(|_| cfg.hides(i) && cfg.bar.zone(i).is_some()))
+}
+
 fn look(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -574,7 +582,9 @@ fn look(l: &mut List) {
     if !own {
         l.note(tr("A contrast theme is switched on in Windows, so its colours are used here too."));
     } else {
-        l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+        let themes = [(tr("Dark"), Theme::Dark), (tr("Light"), Theme::Light), (tr("Like Windows"), Theme::Auto)];
+        let themes = themes.map(|(name, t)| (name, cfg.theme() == t, Rc::new(move |c: &mut Config| c.choose_theme(t)) as Change));
+        l.pick(tr("Theme"), &by_mode(cfg.theme_mode()).unwrap_or_default(), &themes);
         if st.look.transparency {
             l.pick(
                 tr("Background"),
@@ -719,16 +729,17 @@ fn islands(l: &mut List) {
         }
         l.section(tr("On the bar of this screen"));
         for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
-            let (on, key) = (cfg.bar.is_on(i, &key), key.clone());
+            let (on, key) = (cfg.bar.is_on(i, &key) && !cfg.hides(i), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
+                c.show_again(i);
                 c.bar.on_screen(&key, |s| {
                     s.without.retain(|x| *x != i);
                     s.without.extend(on.then_some(i));
                 })
             }));
             let here = st.only().is_some_and(|d| d.monitor == l.ui.ctx.monitor);
-            let sub = if here { l.room(i) } else { "" };
-            l.switch(island_name(i), sub, on, act);
+            let sub = hidden(cfg, i).unwrap_or_else(|| if here { l.room(i).into() } else { String::new() });
+            l.switch(island_name(i), &sub, on, act);
         }
         return;
     }
@@ -751,15 +762,18 @@ fn islands(l: &mut List) {
             .map(|(name, z)| {
                 (*name, now == *z, {
                     let z = *z;
-                    Rc::new(move |c: &mut Config| c.bar.put(i, z)) as Change
+                    Rc::new(move |c: &mut Config| {
+                        c.show_again(i);
+                        c.bar.put(i, z)
+                    }) as Change
                 })
             })
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
             _ => {
-                let sub = l.room(i);
-                l.pick(island_name(i), sub, &places)
+                let sub = hidden(cfg, i).unwrap_or_else(|| l.room(i).into());
+                l.pick(island_name(i), &sub, &places)
             }
         }
         if i == Island::Disk && now.is_some() {
@@ -1110,7 +1124,8 @@ fn alerts(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Notifications"));
-    l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
+    let why = by_mode(cfg.quiet_mode()).unwrap_or_else(|| tr("New ones wait quietly in the home panel").into());
+    l.toggle(tr("Do not disturb"), &why, cfg.do_not_disturb(), |c| c.choose_quiet(!c.do_not_disturb()));
     l.toggle(tr("Quiet while the screen is shared"), tr("Or recorded, or shown the same by a projector"), cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
     let places = [(tr("Off"), None), (tr("Pill"), Some(Corner::Off)), ("↖", Some(Corner::TopLeft)), ("↗", Some(Corner::TopRight)), ("↙", Some(Corner::BottomLeft)), ("↘", Some(Corner::BottomRight))];
     let place = cfg.alerts.in_pill.then_some(cfg.alerts.card);
@@ -1474,6 +1489,8 @@ mod tests {
             "ai.sources",
             "ai.accounts",
             "screen_time.limits",
+            "modes.active",
+            "modes.list",
         ];
         let on_pages = reset(Page::About).1;
         let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();

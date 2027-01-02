@@ -637,6 +637,7 @@ Without them only the pinned ones; search still finds everything = Kitaip tik pr
 Good to know = Pravartu žinoti
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = Įrašyk veiksmą, kad jį apskaičiuotum, „laikmatis 10“, kad paleistum laikmatį, arba „yt“, „gh“, „wiki“ ar „maps“ ir kelis žodžius, kad ieškotum ten.
 Do not disturb = Netrukdyti
+Changed by the mode {} = Pakeitė režimas {}
 New ones wait quietly in the home panel = Nauji tyliai laukia pradžios skydelyje
 Quiet while the screen is shared = Tyla, kol bendrinamas ekranas
 Or recorded, or shown the same by a projector = Arba įrašomas, arba tas pats rodomas projektoriumi

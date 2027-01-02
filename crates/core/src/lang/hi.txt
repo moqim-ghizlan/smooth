@@ -631,6 +631,7 @@ Without them only the pinned ones; search still finds everything = वरना 
 Good to know = जानने लायक
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = हिसाब के लिए सवाल लिखें, टाइमर के लिए “टाइमर 10”, या “yt”, “gh”, “wiki” या “maps” और कुछ शब्द लिखकर वहाँ खोजें।
 Do not disturb = परेशान न करें
+Changed by the mode {} = {} मोड ने इसे बदला है
 New ones wait quietly in the home panel = नई सूचनाएँ होम पैनल में चुपचाप रुकती हैं
 Quiet while the screen is shared = स्क्रीन साझा होने पर शांति
 Or recorded, or shown the same by a projector = या रिकॉर्ड होने पर, या प्रोजेक्टर पर वही स्क्रीन दिखने पर

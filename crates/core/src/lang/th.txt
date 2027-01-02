@@ -636,6 +636,7 @@ Without them only the pinned ones; search still finds everything = หากป�
 Good to know = คำแนะนำการใช้งาน
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = พิมพ์โจทย์เพื่อคำนวณ พิมพ์ “จับเวลา 10” เพื่อเริ่มจับเวลา หรือพิมพ์ “yt”, “gh”, “wiki” หรือ “maps” ตามด้วยคำค้น เพื่อค้นหาในบริการนั้น
 Do not disturb = ห้ามรบกวน
+Changed by the mode {} = เปลี่ยนโดยโหมด {}
 New ones wait quietly in the home panel = การแจ้งเตือนใหม่จะรออย่างเงียบ ๆ ในแผงหน้าหลัก
 Quiet while the screen is shared = เงียบขณะแชร์หน้าจอ
 Or recorded, or shown the same by a projector = หรือขณะอัดหน้าจอ หรือฉายภาพเดียวกันผ่านโปรเจกเตอร์

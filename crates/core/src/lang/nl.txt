@@ -636,6 +636,7 @@ Without them only the pinned ones; search still finds everything = Anders alleen
 Good to know = Goed om te weten
 Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there. = Typ een som om die uit te rekenen, “timer 10” om een timer te starten, of “yt”, “gh”, “wiki” of “maps” en een paar woorden om daar te zoeken.
 Do not disturb = Niet storen
+Changed by the mode {} = Gewijzigd door de modus {}
 New ones wait quietly in the home panel = Nieuwe wachten stil in het startpaneel
 Quiet while the screen is shared = Stil tijdens het delen van het scherm
 Or recorded, or shown the same by a projector = Of als het wordt opgenomen of ook op een beamer te zien is
