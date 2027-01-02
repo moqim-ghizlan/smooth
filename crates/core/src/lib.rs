@@ -9,6 +9,7 @@ pub mod bookmarks;
 pub mod bubble;
 pub mod calc;
 pub mod calendars;
+pub mod chat;
 pub mod codes;
 pub mod config;
 pub mod copilot;

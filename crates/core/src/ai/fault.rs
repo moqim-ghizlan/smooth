@@ -1,9 +1,11 @@
 //! What went wrong, in words for whoever asked.
 use super::Key;
 use crate::i18n::tr;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Fault {
     /// The key is refused, or may not do this.
     Key,
@@ -41,7 +43,7 @@ impl Fault {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Failure {
     pub fault: Fault,
     /// What the service says about it, in its own words, or nothing.

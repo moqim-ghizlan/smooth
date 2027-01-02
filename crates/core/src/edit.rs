@@ -35,7 +35,7 @@ fn is_accent(c: char) -> bool {
 }
 /// Do the characters before and after position `i` make one sign? An emoji can be several: ❤️ is a heart and a wish for
 /// colour, 👍🏽 a thumb and a skin, 👨‍👩‍👧 three people with joiners in between, and a flag two letters.
-fn joined(c: &[char], i: usize) -> bool {
+pub(crate) fn joined(c: &[char], i: usize) -> bool {
     if i == 0 || i >= c.len() {
         return false;
     }
