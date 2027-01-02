@@ -3200,7 +3200,11 @@ impl App {
             }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
-            What::Widget(Island::Chat) => self.set_field(Some(Field::Chat)),
+            What::Widget(Island::Chat) => {
+                // What was being written has to be there before the first key is.
+                self.load_chats();
+                self.set_field(Some(Field::Chat));
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

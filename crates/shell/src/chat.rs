@@ -282,7 +282,7 @@ impl App {
 
     // The files.
 
-    fn load_chats(&mut self) {
+    pub fn load_chats(&mut self) {
         if std::mem::replace(&mut self.talk.loaded, true) {
             return;
         }
