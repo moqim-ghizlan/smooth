@@ -58,6 +58,9 @@ everything the others have. At the top of a file:
   `@add_months` are short names of months, besides the ones above, `@add_ordinals` what stands behind the number of a day ("5th"), and `@add_of` what
   stands between the day and the month ("5 de enero"). `@add_date_joiners` go with a date, but not with other days and times ("no dia 5 de março"),
   and `@add_year` stands behind a year. After one of the `@add_articles` a short name of a day is an ordinary word ("the sun", "la mer"). Leave out what the language does not have.
+- `@add_every` ("every", "each") makes a day behind it come back every week, `@add_every_days` are names of days that say so by themselves ("mondays", from
+  Monday on, with `|` between them), and `@add_daily`, `@add_weekly`, `@add_monthly` and `@add_yearly` are whole phrases such as "every day" and "every month".
+  Only English and French have them so far. Words that also describe a thing, such as "weekly" in "the weekly report", do not belong there.
 
 Look at the result with `smooth --render settings-general out.png de`, and at narrow places such as `quick`, `home`, `settings-bar` and `settings-ai`.
 The command names the texts that were cut.

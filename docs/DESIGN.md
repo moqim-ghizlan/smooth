@@ -543,6 +543,11 @@ new notification explains.
 
 ## Calendars
 
+An event of one's own that comes back is one entry in `events.json` with a rule as in a calendar file (`FREQ=WEEKLY`) and the days it is left out on.
+When it takes place is worked out by the same lines as for the calendars of others (`ics::dates`, `store::again`), from 60 days ago to 370 ahead, when the
+events or the day change and never while drawing (`State::find_again`). The 31st of a month and February 29 are left out where there are none.
+An older version of Smooth shows only the first time, and forgets the rule when it writes the file.
+
 A `Date` is always a Gregorian one, in the files, in what is typed and in every sum. Another calendar is only a way to show it, chosen under
 *Settings → General*: a second one for the small days below those of the month, or one by which months are laid out and days are named. Nothing of
 this comes from tables of our own. Windows has it all in its ICU (`platform/calendars.rs`), which is loaded when such a calendar is first needed and
