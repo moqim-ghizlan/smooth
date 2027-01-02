@@ -16,11 +16,14 @@ use smooth_core::later::{self, When};
 use smooth_core::lyrics::{self, Line};
 use smooth_core::quickadd;
 use smooth_core::release::{Release, Version};
+use smooth_core::runs::Live;
 use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
+use smooth_core::steps::Problem;
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::{Aside, Task};
 use smooth_core::usage::Plan;
+use smooth_core::workspaces::Workspace;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::notify::Note;
@@ -50,6 +53,14 @@ pub enum What {
     Update,
     /// Where the windows were, under a name.
     Workspaces,
+    /// One that has started something, by its number.
+    Run(u64),
+    /// What one would start, before somebody has said yes to it.
+    Review,
+    /// The page to make or change one.
+    Edit,
+    /// The page to make one out of what is open.
+    Clone,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -112,6 +123,15 @@ pub enum Menu {
     AtRest,
     /// What the web is searched with.
     Engine,
+    /// The models of the AI.
+    Model,
+    /// The question before the key for the AI goes, and the service that takes the place of its own, if there is one.
+    ForgetKey(Option<smooth_core::ai::Service>),
+    /// One conversation with the AI, and the question before all of them go.
+    Chat(u64),
+    ForgetChats,
+    /// What can be done with what is selected in the messages.
+    Words,
     /// The drives the disk island can be about.
     Drive,
     /// The network adapters to measure.
@@ -129,6 +149,8 @@ pub enum Menu {
     /// One of those that were kept, and the question before another one takes its name.
     Workspace(String),
     ReplaceWorkspace(String),
+    /// The question before what does not stop is ended.
+    EndRun(u64),
     /// What this corner of the screen can do.
     Corner(smooth_core::corners::Corner),
     /// How long an app may be in front before the pill says so.
@@ -161,13 +183,30 @@ pub enum Page {
     Alerts,
     Keys,
     Ai,
+    /// The key and the model for an AI, which has nothing to do with the limits of `Ai`.
+    Assistant,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::Look,
+        Page::Bar,
+        Page::Islands,
+        Page::Apps,
+        Page::Home,
+        Page::Quick,
+        Page::Search,
+        Page::Alerts,
+        Page::Keys,
+        Page::Ai,
+        Page::Assistant,
+        Page::Feeds,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,6 +244,21 @@ pub enum Field {
     Find,
     /// The name for the windows that are open.
     Workspace,
+    AiKey,
+    AiAddress,
+    AiModel,
+    /// A message to the AI, over several lines.
+    Chat,
+    /// One on the page for a workspace.
+    Edit(crate::edits::Part),
+    /// The same on the page with what is open.
+    Clone(crate::edits::Part),
+}
+impl Field {
+    /// What is typed here is never copied out and never read aloud, whether it can be seen or not.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::AiKey)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -372,6 +426,19 @@ pub enum Act {
     KeepWindows(String),
     RenameWorkspace(String),
     ForgetWorkspace(String),
+    /// Start the one with that number, or show it if it runs. With `true` from the beginning.
+    RunWorkspace(u64, bool),
+    /// Stop it, try a step again, and the like.
+    Wish(u64, smooth_core::runs::Wish),
+    /// Show what a step writes, or hide it.
+    Written(u64, u32),
+    /// Read one from a file, say yes to it, and write one into a file.
+    LoadWorkspace,
+    AllowWorkspace,
+    SaveWorkspace(u64),
+    /// On the page to make one.
+    Edits(crate::edits::Edit),
+    Clone(crate::clone::Do),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -438,6 +505,16 @@ pub enum Act {
     KeepSettings,
     LoadSettings,
     Claude(Claude),
+    /// Another service for the AI. The key for the one before is forgotten.
+    AiService(smooth_core::ai::Service),
+    AiModel(String),
+    /// Type another key in the place of the one there is.
+    ReplaceKey,
+    ForgetKey,
+    ShowKey,
+    /// See whether the service answers, or stop waiting for that.
+    TryKey,
+    Chat(crate::chat::Do),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -534,6 +611,10 @@ pub enum To {
     Event(Option<String>),
     /// The time of an app that was in front as long as its limit.
     Limit(String),
+    /// The conversation in which an answer has come.
+    Chat(u64),
+    /// A workspace that runs.
+    Run(u64),
     /// The address in a QR code. Only its button opens it, as it is too easy to click the message without reading it.
     Link(String),
 }
@@ -625,6 +706,8 @@ pub enum Pill {
     Media,
     /// When it starts, and its title.
     Next(i64, String),
+    /// Something a workspace has started is running.
+    Runs,
     Idle,
 }
 
@@ -644,6 +727,23 @@ impl TrayDrag {
         let off = self.pinned && matches!(self.to, TrayDrop::Among(_));
         bar.drop_tray(&self.key, if off { &TrayDrop::Out } else { &self.to });
     }
+}
+
+/// The end of what a program of a workspace has written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Output {
+    pub id: u64,
+    pub step: u32,
+    pub text: String,
+    /// Of the whole file.
+    pub size: u64,
+}
+/// A workspace somebody has to read.
+pub struct Review {
+    pub workspace: Workspace,
+    pub problems: Vec<(u32, Problem)>,
+    /// They have said yes to it before, and only the problems keep it from starting.
+    pub accepted: bool,
 }
 
 pub struct State {
@@ -783,6 +883,13 @@ pub struct State {
     /// Notifications that were put off.
     pub later: later::List,
     pub workspaces: smooth_core::workspaces::Workspaces,
+    /// Those that were started.
+    pub runs: Vec<Live>,
+    /// What one of their steps writes, while it is looked at.
+    pub output: Option<Output>,
+    pub review: Option<Review>,
+    pub editing: Option<crate::edits::Editing>,
+    pub cloning: Option<crate::clone::Cloning>,
     /// The one whose name is being changed.
     pub renames: Option<String>,
     pub habits: Habits,
@@ -846,11 +953,11 @@ pub struct State {
     /// The only screen that tells about the newest notification or code; none if all of them do.
     pub told_on: Option<isize>,
     pub claude_ready: bool,
+    pub assistant: crate::ai::Shown,
+    pub chat: crate::chat::Shown,
     pub autostart: bool,
     /// This is the copy that `--install` made.
     pub installed: bool,
-    /// How far the settings were moved from the middle of the screen.
-    pub settings_at: (f32, f32),
 }
 
 /// A screen, as the settings list it.
@@ -991,6 +1098,11 @@ impl State {
             screen: Default::default(),
             later: Default::default(),
             workspaces: Default::default(),
+            runs: vec![],
+            output: None,
+            review: None,
+            editing: None,
+            cloning: None,
             renames: None,
             habits: Default::default(),
             accounts: vec![],
@@ -1020,6 +1132,8 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             wifi_show: false,
+            assistant: Default::default(),
+            chat: Default::default(),
             wifi_open: None,
             wifi_forget: None,
             switch: vec![],
@@ -1034,7 +1148,6 @@ impl State {
             claude_ready: false,
             autostart: false,
             installed: false,
-            settings_at: (0.0, 0.0),
         }
     }
     /// Whether things move, or are where they belong at once.
@@ -1095,7 +1208,7 @@ impl State {
     }
     /// Whether dots stand for what is typed here.
     pub fn masked(&self, f: Field) -> bool {
-        f == Field::WifiPassword && !self.wifi_show
+        f.secret() && !if f == Field::AiKey { self.assistant.show } else { self.wifi_show }
     }
     /// The time at `secs` as the bar shows it.
     pub fn bar_clock(&self, secs: i64) -> String {
@@ -1458,9 +1571,22 @@ impl State {
             Pill::Agents
         } else if self.music().is_some() && self.gives_way().is_none_or(|t| t > Instant::now()) {
             Pill::Media
+        } else if self.busy_run().is_some() {
+            Pill::Runs
         } else {
             Pill::Idle
         }
+    }
+    pub fn live(&self, id: u64) -> Option<&Live> {
+        self.runs.iter().find(|l| l.workspace.id == id)
+    }
+    pub fn live_mut(&mut self, id: u64) -> Option<&mut Live> {
+        self.runs.iter_mut().find(|l| l.workspace.id == id)
+    }
+    /// The workspace to tell about: one that needs somebody, or else the last one that was started.
+    pub fn busy_run(&self) -> Option<&Live> {
+        let all = || self.runs.iter().rev().filter(|l| l.alive());
+        all().find(|l| l.resists() || l.failed().is_some()).or_else(|| all().next())
     }
     /// Between two songs Windows reports a pause, or nothing at all, for a moment. Whether that is worth waiting for: the
     /// pill would show something else in between. `open`: somebody is looking at the button, which must answer at once.

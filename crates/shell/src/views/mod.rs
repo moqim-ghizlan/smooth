@@ -1,12 +1,17 @@
 //! What each piece of glass shows. Views only read the state; clicking returns an `Act`.
 pub mod bar;
+pub mod chat;
 pub mod clips;
+mod clone;
+pub mod edits;
 pub mod home;
 pub mod marks;
 pub mod menu;
 pub mod note;
 pub mod quick;
+pub mod runs;
 pub mod settings;
+pub mod slash;
 pub mod start;
 pub mod switcher;
 pub mod update;
@@ -53,6 +58,7 @@ pub mod topic {
     pub const KEYBOARD: u32 = 1 << 28;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    pub const CHAT: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -72,6 +78,9 @@ pub fn title(st: &State, w: &What) -> String {
         What::Quick(_) => tr("Quick settings").into(),
         What::Weather => tr("Weather").into(),
         What::Workspaces => tr("Workspaces").into(),
+        What::Run(id) => st.live(*id).map_or(String::new(), |l| l.workspace.name.clone()),
+        What::Edit | What::Clone => tr("Workspaces").into(),
+        What::Review => st.review.as_ref().map_or(String::new(), |r| r.workspace.name.clone()),
         What::Windows(id) => st.app_name(id),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
@@ -79,8 +88,10 @@ pub fn title(st: &State, w: &What) -> String {
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(Menu::End(p)) => menu::ending(st, p),
-        What::Menu(Menu::EndApp(_)) => tr("End task").into(),
+        What::Menu(Menu::EndApp(_) | Menu::EndRun(_)) => tr("End task").into(),
         What::Menu(Menu::Reset(p)) => settings::reset(*p).0.into(),
+        What::Menu(Menu::ForgetKey(_)) => tr("Forget this key?").into(),
+        What::Menu(Menu::ForgetChats) => tr("Delete all conversations?").into(),
         What::Menu(Menu::Keyboard) => tr("Keyboard language").into(),
         What::Menu(Menu::Desktops) => tr("Virtual desktops").into(),
         What::Menu(_) => tr("Menu").into(),
@@ -97,7 +108,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
-        What::Island(I::ShowDesktop) => 0,
+        What::Island(I::ShowDesktop | I::Workspaces) => 0,
         What::Island(I::Desktops) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory) => MEMORY,
@@ -107,6 +118,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Network) => TRAFFIC,
         What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
+        What::Island(I::Chat) => CHAT | VIEW,
+        What::Widget(I::Chat) => CHAT | EDIT | VIEW,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
@@ -120,6 +133,8 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Workspaces => EDIT | VIEW | ICONS,
+        What::Run(_) | What::Review => VIEW,
+        What::Edit | What::Clone => EDIT | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
@@ -197,6 +212,9 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Widget(I::Chat) => ("chat".into(), if st.chat.list { "list".into() } else { st.chat.all.shown().id.to_string() }),
+        What::Edit => (format!("edit{:?}", st.editing.as_ref().and_then(|e| e.step)), String::new()),
+        What::Clone => (st.cloning.as_ref().map_or(String::new(), |c| format!("clone{:?}{}{}{}", c.open.as_ref().map(|o| o.0), c.reads, c.looking, c.page)), String::new()),
         What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
@@ -205,6 +223,14 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
 
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+    let own = own_size(st, sh, ctx, w);
+    let Some((wide, high)) = crate::overlay::stood(st, w).and_then(|s| s.size) else { return own };
+    let least = crate::overlay::least(w);
+    // The fields of a step do not scroll.
+    let low = if *w == What::Edit && edits::in_step(st) || *w == What::Clone && clone::in_step(st) { own.1 } else { least.1 };
+    (wide.max(least.0).min(ctx.w - 24.0), high.max(low).min(ctx.h - 24.0))
+}
+fn own_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
@@ -217,8 +243,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Workspaces => workspaces::size(st, ctx),
+        What::Run(id) => runs::size(st, ctx, *id),
+        What::Review => runs::review_size(st, sh, ctx),
+        What::Edit => edits::size(st, ctx),
+        What::Clone => clone::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
+        What::Widget(smooth_core::config::Island::Chat) => chat::size(st, ctx),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
@@ -264,8 +295,13 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Workspaces => workspaces::draw(ui),
+        What::Run(id) => runs::draw(ui, *id),
+        What::Review => runs::review(ui),
+        What::Edit => edits::draw(ui),
+        What::Clone => clone::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
+        What::Widget(smooth_core::config::Island::Chat) => chat::draw(ui),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Note => note::draw(ui),
@@ -283,7 +319,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 pub use bar::singing;
-pub use home::{crowded_out, day, day_row};
+pub use home::{crowded_out, day_row};
+/// The scrolled part next to the other one.
+pub fn day(ui: &mut Ui, w: &What) {
+    match w {
+        What::Widget(smooth_core::config::Island::Chat) => slash::rows(ui),
+        _ => home::day(ui),
+    }
+}
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
@@ -295,7 +338,12 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),
         What::Workspaces => workspaces::body(ui),
+        What::Run(id) => runs::body(ui, *id),
+        What::Review => runs::review_body(ui),
+        What::Edit => edits::body(ui),
+        What::Clone => clone::body(ui),
         What::Menu(m) => menu::body(ui, m),
+        What::Widget(smooth_core::config::Island::Chat) => chat::body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }

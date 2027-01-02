@@ -472,8 +472,39 @@ never a third time: two programs that want the same window somewhere else would 
 Windows is asked to move them without waiting (`move_to`), so its answer says nothing. After a moment everything is read again, and that is what the pill
 tells. All of this is on a thread of its own.
 
-Left out: starting what is missing, as programs show other windows first, remember places of their own or never come. Windows that were snapped are in
+Left out: starting what is missing of the places, as programs show other windows first, remember places of their own or never come. What a workspace is to start, it
+says in steps of its own. Windows that were snapped are in
 the right place afterwards, but Windows no longer knows that they belong together. And the order of the windows stays, so one can be back in its place behind another.
+
+### What a workspace starts
+
+Besides places a workspace can have steps (`core/steps.rs`): an app, a command or a server, pages in a browser, waiting for a port, a pause. What a step should do that this
+version does not understand is kept in the file and never started. `core/runs.rs` is a machine that only decides: it is told what has happened and says what to do
+next, so every way it can go wrong is a test without a single program. `shell/runs.rs` does what it says, and `platform/runs.rs` has what it takes of Windows.
+
+- The steps go in order. One that fails stops what follows and leaves alone what runs. Nothing is ever started again by itself.
+- A command starts suspended, is put into a job of its own and only then goes on, so nothing it starts can be missed. The job has no rule that ends it with us:
+  servers go on when Smooth ends, falls over or is updated. The job has a name made of the number of the program and the time it was started (`running.json`, sealed); one of
+  the two alone proves nothing, as Windows uses numbers again. A name is only there while somebody has a handle, so the programs in the job get one: the first at its start, all others
+  a second later, when the first one ends, and whenever one of them does. The next copy of Smooth finds them by any that is left, also if the first is gone. What
+  was started later than that, and has lost everybody older while Smooth was not there, is not found, and not touched.
+- What it writes goes to a file in `runs`, which is read while somebody looks at it, once a second and only the end. A pipe would end with us, and the server with the pipe.
+  These files cannot be sealed, since the server writes them itself.
+- Stopping is Ctrl+C, and if that does nothing Ctrl+Break. A program belongs to one console at a time, and a signal goes to everybody in it, so a short-lived
+  `smooth.exe --interrupt` goes into that console and not the bar, and waits there until it has heard the signal itself. Whoever is still there after five seconds can be ended with everything in its job, but only after a question.
+  Browsers, editors and a few others that have one process for all their windows are left out as soon as they have one that can be seen (`steps::shares_process`): a server or `code .` has opened it for
+  somebody, who has other things in it by now. Any other program with a window ends, as one that is being developed should.
+- Apps and browsers never are in a job. They are known by their window, and a new one of the same app a moment later proves nothing: somebody may have
+  opened it. So `core/ours.rs` wants more: for an editor the name of the folder in the title, and no window that had it before; for a browser that it was told to open
+  a new window; for any other app that it had none. In doubt, as with two, none is ours. Such a window is closed like with its cross, and may ask whether to save.
+- Nothing is started with the rights of an administrator, and while Smooth has them no command is.
+- A port is tried on 127.0.0.1 and ::1 during its step only. When its time is over while a server in front of it still runs, it is tried for as long again (`Stage::late`): only the end of the server says that nobody will answer. Before the first server starts, the ports that are waited for behind it are tried once: somebody who answers already is most
+  likely the server of last time, and everything would look fine while showing an old version.
+- A workspace starts only if the sum of its steps is the one somebody has said yes to. So a file from elsewhere is read first, gets a name nobody has, and one that was changed by another program again.
+
+The page to make one (`edits.rs`) keeps what is in its fields apart from the workspace until *Save*; closed without that, it is still there when the same one is opened again. What is
+written there counts as read, unless the workspace came from elsewhere and nobody has said yes to it: the page only shows a step in short. A step this version does not
+understand can be moved and removed, not changed. A line that looks as if a password is in it gets a warning, never a refusal.
 
 ## Virtual desktops
 
@@ -693,6 +724,81 @@ A running program cannot be overwritten, but it can be renamed. So:
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
+## Asking an AI
+
+`core/ai` knows how each service wants a question written down and what its answer means, without sending anything. `shell/ai.rs` is the only
+place that holds the key and the only one that sends: `App::ask_ai` gives a number, the answer comes as `Msg::Ai` with that number, and
+`App::stop_ai` ends it. What comes for a number that no longer counts is dropped.
+
+- The key is bound to the service and the address it was given for (`Access::fits`). Whoever changes the address in `config.toml` gets no key.
+- It is sealed or not written at all (`vault::seal_or_fail`). `State` has only its last four characters, and its type prints as `***`.
+- It goes into a header, never into an address. No redirection is followed, and only this computer is reached without encryption.
+- Nothing is sent before somebody asks, and nothing is tried again by itself: every try can cost money.
+- `web::send` works with the asynchronous side of WinHTTP, because a handle must not be closed while another thread is in a call with it.
+  The thread that sends waits for a bell that `Stop` can ring too, and closes its handles itself.
+
+## Panels that are windows
+
+The settings, the chat and the pages of the workspaces have a cross, and can be moved and pulled larger (`overlay::stands`). Where somebody has put one is in `general.panels`, in units of the interface;
+its size only if that was changed too, so that a list goes on growing with what is in it. A panel that was moved floats, whatever the settings say about the others, and its island is an island again. A double click where there is nothing else
+puts it back. While it is pulled it follows the pointer without a spring, and it is written down once, when it is let go.
+
+With `general.close_outside` off those panels stay open until somebody closes them (`App::stays_open`). `step_back` is what anything calls that brings another program forward; `close` closes in any case.
+Start and the switcher take their place for as long as they are open (`App::kept`). Panels without a cross always close, or nobody could be rid of them with the mouse.
+
+## The chat
+
+`core/chat.rs` decides what goes on and what is sent, `core/marks.rs` turns an answer into blocks, `shell/chat.rs` keeps the files and asks, and `views/chat.rs` draws.
+The panel is the one of its island (`What::Widget(Island::Chat)`), and opens without the island too.
+
+- **Which conversation.** Time counts from when the panel was closed, or from the end of an answer that came later. It is looked at when the panel opens, so there is no timer, and
+  nothing changes while somebody is reading. A new sign-in to Windows always begins a new one (`util::sign_in`); the time since the start of Windows would not do, as it goes on over a fast startup.
+- **Where an answer goes.** Each has its number, and `Chats` knows which conversation asked. What comes for one that was deleted is dropped, and the request is stopped.
+- **What is sent.** The conversation, and a line that says that the answer is for a small panel and which day it is. Pictures are written anew as PNG, at most 1600 pixels wide or high, which also takes out the place where a photo was made.
+- **What the model can.** The list of models may say how much they read and whether they see pictures. It is kept in `ai-models.json` after somebody pressed *Test*, because to ask again would be to send something
+  nobody wanted. What is not known is not claimed: then the question is sent, and a refusal is shown with the question still there.
+- **On the disk.** Sealed or not written at all (`store::write_sealed`), one file for each conversation, so that one that cannot be read costs only itself. The index is mended from the files. One that Windows cannot open is not deleted. A conversation stays in memory until the writer has written it,
+  and the index remembers what was deleted (`gone`) until its files are, as another program may have them open.
+- **Painting.** Each message is laid out once and kept (`Laid`). While an answer comes, only the last one is laid out again, ten times a second at most; the end is followed only if it was in sight. A question rises to its place once, on a layer of its own (`Out::rise`), and the three points move while nothing has come yet (`Out::wait`); neither happens without animations or while power is saved.
+- **What an answer says** is text and nothing else. What an AI wants done it can only ask for with a tool, see below. Links are `http` or `https` and show their real address, pictures in it are words, and the pill only tells that an answer is there, not even that while others see the screen.
+
+## What an AI can do
+
+Look after workspaces with `assistant.workspaces`, and propose commands with `assistant.commands`. Both are off at first, and the tools of what is off are not even sent. The AI asks, Smooth checks, and the user accepts.
+A text that somebody else wrote can talk an AI into anything, so no tool does something on its own that the user has not seen, and none reads a file or changes a setting.
+
+- **`core/ai/tools.rs`** has the tools and two pure functions. `understand` makes a `Wish` of a call or says what is wrong with it; what it does not know is an error, and invisible characters and
+  those that turn a text around are refused. `consent` is the only place that decides whether nothing has to be asked, a card has to be shown, or it is not done at all.
+- To look at something and to end servers in the gentle way needs no click, and neither does a start if exactly this content was accepted before, by the same sum as by hand. Creating, changing, copying, deleting and forcing
+  always need one. There is no "accept everything".
+- **`core/ai/veil.rs`** puts a number in the place of each secret before an AI reads the steps. The number leads back to the secret only in the same step of the same workspace, and never in an address.
+  If there seems to be a secret and nobody can say where, all of the line is hidden.
+- **`core/deeds.rs`** goes from call to call (`go_on`), does what was accepted (`accept`) and puts it back (`undo`), through the trait `Hands`, so that the tests need no Windows. Every use of a tool is a `Deed`, a line that stays in the
+  conversation. A `Card` is a frozen copy made from what was checked, and this very copy is carried out, after another look at whether things are still as they were.
+- Calls count only when the answer has come to its end, at most eight for a message. The same call refused twice ends it. Each gets an answer, also when somebody presses Stop or Smooth ends: services refuse a conversation where one is missing.
+- A card shows everything and cuts nothing, and is read from its beginning. Its buttons do nothing for the first 600 ms (`Tick::ChatCard`), and Enter belongs to the field. It counts only while somebody looks at it: when the panel closes, it expires.
+- What a line says about a run comes from `runs::summary`, never from the AI.
+- `start shop` in the chat starts the workspace without asking an AI, if that is all the message says and only one has this name (`tools::direct`).
+- Some models know no tools. If a service says so the question is sent once more without them, and that model gets none until Smooth starts again.
+
+### Commands
+
+`core/ai/commands.rs` has the three tools: propose a command, look at how one is doing, end one. The last two reach only those of the same conversation.
+
+- **Always a card.** `consent` shows one for every command, whatever it is, and without a click nothing is ever started. The `Command` on the card is what runs, after `check` has looked at it again, as the card may come from a file.
+  The reason the AI gives is shown as what the AI says, never as a fact.
+- **`check`** refuses what cannot be read or must not be: signs nobody can see, encoded commands, the rights of an administrator, the folder of Smooth. Everything else it finds is a `Warning`. It takes the line apart
+  roughly, as the shells do, and rather finds too much. It is easy to get around, and it is not what protects anybody: the click is. So no text may ever say that a command is safe, or that nothing was found.
+- **Twice.** With a warning the first click only changes the question (`Shown.sure`): the buttons change places and do nothing for another moment, so that a double click accepts nothing.
+- **A command is a run of a workspace with one step** (`begin_run`), so its panel, its pill, stopping, forcing and finding it again after a restart are those of the workspaces. `run_id` makes the number of the run from the conversation
+  and the line in it, and `whose` leads back. `Order.alone` keeps PowerShell from asking questions nobody can answer, and keeps a window open at the end.
+- **What the AI hears**: how it ended, how long it took, and the first 2 KB and last 10 KB of what it has written, after `veil` has taken out what looks like a secret. The same text is in `Deed.report`, and the user can unfold it.
+  Nothing of a window is read.
+- **Time.** `App::watch_commands` sets one timer for the next moment that counts, and none while no command runs: after 30 s the AI hears that it goes on (5 s for a server), after 10 minutes it is asked to end and 15 s later ended by force.
+  Not a server, and not what is in a window.
+- **Going on.** At most 15 calls for a message. The AI is asked again only while the user looks at that conversation (`App::has_open`); otherwise the result lies there with a button. Whoever stops a command by hand also stops what would have come after it.
+- Commands through PowerShell end with 0 or 1, whatever the code of the program was.
+
 ## Files
 
 In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
@@ -701,8 +807,13 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 |---|---|
 | `config.toml` | settings; read again when somebody else changes it; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
-| `workspaces.json` | where windows were: the app, the screen and the place, never a title |
+| `workspaces.json` | where windows were: the app, the screen and the place, never a title; and what to start. Sealed, as a command may have a password in it |
+| `running.json` | what workspaces have started and is still running, sealed |
+| `runs` | what their programs write, not sealed; gone with the next start of Smooth once they have ended |
 | `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
+| `ai-key` | the key for an AI, sealed together with the service and the address it was given for; where that is impossible, as in a folder of one's own, it is in memory only. It goes with the program |
+| `ai-models.json` | the models that service offers, and what they can. It goes with the key |
+| `chats` | the conversations with an AI: `index.json`, one file for each, and a folder with its pictures; `0` is what is being written. All of it is sealed or not there |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
@@ -717,7 +828,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [scroll=300] [set=status.seconds=true] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`…
+  `month`, `calendar`, `notes`, `notes-many`, `note`, `start`, `start-insert`, `start-new-folder`, `start-folders`, `start-folder`, `start-rename`, `search`, `clips`, `clips-pictures`, `clips-large`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `pill-weather`, `pill-music-lyrics`, `lyrics`, `bar-quiet`, `update`, `updating`, `chat`, `chat-empty`, `chat-waiting`, `chat-coming`, `chat-error`, `chat-stopped`, `chat-long`, `chat-full`, `chat-picture`, `chat-cut`, `chat-create`, `chat-change`, `chat-end`, `chat-done`, `chat-plain`, `chat-command`, `chat-commands`, `chat-list`, `menu-chat`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
@@ -726,6 +837,6 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Left out on purpose
 
-- An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
+- A key of our own for an AI, or a server of ours in between: anybody could take the key out of the program, and nobody needs to trust us with what they ask.
 - Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them, so the island uses the shortcuts of Windows.

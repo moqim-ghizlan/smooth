@@ -1,4 +1,4 @@
-//! A single-line text field without the drawing. Positions count characters, not bytes.
+//! A text field without the drawing. It has a single line, except where `insert_lines` is used. Positions count characters, not bytes.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Preedit {
@@ -28,6 +28,15 @@ pub enum Move {
     End,
 }
 
+/// Ways to go in a field with several lines.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Row {
+    Up,
+    Down,
+    Start,
+    End,
+}
+
 /// An accent written behind its letter, as some keyboards do it, a short vowel of Arabic, or the sign without any width that
 /// keeps two Persian letters apart.
 fn is_accent(c: char) -> bool {
@@ -35,7 +44,7 @@ fn is_accent(c: char) -> bool {
 }
 /// Do the characters before and after position `i` make one sign? An emoji can be several: ❤️ is a heart and a wish for
 /// colour, 👍🏽 a thumb and a skin, 👨‍👩‍👧 three people with joiners in between, and a flag two letters.
-fn joined(c: &[char], i: usize) -> bool {
+pub(crate) fn joined(c: &[char], i: usize) -> bool {
     if i == 0 || i >= c.len() {
         return false;
     }
@@ -134,12 +143,42 @@ impl TextBox {
         self.preedit = None;
     }
     pub fn insert(&mut self, s: &str) {
-        // One line only: pasted line breaks become spaces.
-        let clean = Self::clean_line(s);
-        let (a, b) = self.selection();
         // Nothing that is typed here is longer; a whole log pasted by mistake is.
         const MOST: usize = 2000;
-        let room = MOST.saturating_sub(self.len() - (b - a));
+        // One line only: pasted line breaks become spaces.
+        self.put(&Self::clean_line(s), MOST);
+    }
+    /// For a field with several lines: they stay as they are. Says whether all of it has found room.
+    pub fn insert_lines(&mut self, s: &str, most: usize) -> bool {
+        let lines = s.replace("\r\n", "\n");
+        let clean = lines.chars().map(|c| match c {
+            '\r' | '\u{2028}' | '\u{2029}' | '\u{b}' | '\u{c}' => '\n',
+            '\t' | '\n' => c,
+            c if c.is_control() => ' ',
+            c => c,
+        });
+        self.put(&clean.collect::<String>(), most)
+    }
+    /// What one key does to the lines it is on. `rows` are the positions where the lines begin as they are drawn, and `at` says
+    /// which position of a line is below or above the caret.
+    pub fn go_row(&mut self, m: Row, rows: &[usize], select: bool, at: impl FnOnce(usize) -> usize) {
+        let row = rows.iter().rposition(|r| *r <= self.caret).unwrap_or(0);
+        // The last position of a line is in front of its break, or of the letter that did not fit any more.
+        let last = |row: usize| rows.get(row + 1).map_or(self.len(), |r| r.saturating_sub(1));
+        let within = |row: usize, p: usize| p.clamp(rows.get(row).copied().unwrap_or(0), last(row));
+        let to = match m {
+            Row::Start => rows.get(row).copied().unwrap_or(0),
+            Row::End => last(row),
+            Row::Up if row == 0 => 0,
+            Row::Up => within(row - 1, at(row - 1)),
+            Row::Down if row + 1 >= rows.len() => self.len(),
+            Row::Down => within(row + 1, at(row + 1)),
+        };
+        self.place(to, select);
+    }
+    fn put(&mut self, clean: &str, most: usize) -> bool {
+        let (a, b) = self.selection();
+        let room = most.saturating_sub(self.len() - (b - a));
         // Look one character beyond the limit to see whether it cuts a sign in two.
         let chars: Vec<char> = clean.chars().take(room + 1).collect();
         let mut end = room.min(chars.len());
@@ -147,10 +186,12 @@ impl TextBox {
             end -= 1;
         }
         if end == 0 && !chars.is_empty() {
-            return; // Nothing fits: leave the selection untouched.
+            return false; // Nothing fits: leave the selection untouched.
         }
-        let clean: String = chars[..end].iter().collect();
-        self.replace(a, b, &clean);
+        let fits: String = chars[..end].iter().collect();
+        let all = fits.len() == clean.len();
+        self.replace(a, b, &fits);
+        all
     }
     fn to(&self, m: Move) -> usize {
         let c: Vec<char> = self.text.chars().collect();
@@ -240,6 +281,50 @@ mod tests {
         let mut t = TextBox::default();
         t.insert("one\u{2028}two\u{2029}three\u{a0}four\u{2028}\u{2029}\r\n");
         assert_eq!(t.text, "one two three\u{a0}four");
+    }
+    #[test]
+    fn several_lines_stay_where_there_is_room_for_them() {
+        let mut t = TextBox::default();
+        assert!(t.insert_lines("one\r\ntwo\rthree\u{2028}\tfour\u{7}\n", 100));
+        assert_eq!(t.text, "one\ntwo\nthree\n\tfour \n");
+        let mut t = TextBox::new("ab");
+        assert!(!t.insert_lines("c\nd\ne", 5));
+        assert_eq!(t.text, "abc\nd");
+        assert!(!t.insert_lines("x", 5));
+        t.select_all();
+        assert!(t.insert_lines("12345", 5));
+        assert_eq!(t.text, "12345");
+        t.select_all();
+        assert!(t.insert_lines("", 5) && t.is_empty());
+    }
+    #[test]
+    fn up_and_down_keep_the_column() {
+        // "one two" is broken by itself after "one ".
+        let mut t = TextBox::new("one two\n\nlonger\n");
+        let rows = [0, 4, 8, 9, 16];
+        let column = |n: usize| move |row: usize| rows[row] + n;
+        t.place(2, false);
+        let mut seen = vec![];
+        for _ in 0..5 {
+            t.go_row(Row::Down, &rows, false, column(2));
+            seen.push(t.caret);
+        }
+        assert_eq!(seen, [6, 8, 11, 16, 16]);
+        seen.clear();
+        for _ in 0..5 {
+            t.go_row(Row::Up, &rows, true, column(2));
+            seen.push(t.caret);
+        }
+        assert_eq!(seen, [11, 8, 6, 2, 0]);
+        assert_eq!((t.anchor, t.selected().as_str()), (16, "one two\n\nlonger\n"));
+        t.place(5, false);
+        t.go_row(Row::End, &rows, false, |_| 0);
+        assert_eq!(t.caret, 7);
+        t.go_row(Row::Start, &rows, true, |_| 0);
+        assert_eq!((t.caret, t.selected().as_str()), (4, "two"));
+        t.place(1, false);
+        t.go_row(Row::End, &rows, false, |_| 0);
+        assert_eq!(t.caret, 3, "not on the next line");
     }
     #[test]
     fn selections() {

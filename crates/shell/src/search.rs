@@ -220,7 +220,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }
-    let commands: [(&'static str, char, Act); 19] = [
+    let commands: [(&'static str, char, Act); 20] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -240,6 +240,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Calendar", g::CALENDAR, Act::Open(What::Calendar)),
         ("Weather", g::SUN, Act::Open(What::Weather)),
         ("Workspaces", g::TASK_VIEW, Act::Open(What::Workspaces)),
+        ("Chat", g::CHAT, Act::Open(crate::chat::PANEL)),
     ];
     for (name, glyph, act) in commands {
         if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
@@ -259,8 +260,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         }
     }
     for w in st.workspaces.iter() {
-        if let Some(s) = score(&w.name) {
-            v.push(hit(&w.name, tr("Put the windows back"), IconRef::Glyph(g::TASK_VIEW), tr("Command"), Act::PutBack(w.name.clone()), s - 30));
+        if let Some(s) = smooth_core::workspaces::found(q, &w.name) {
+            let (sub, act) = if let Some(l) = st.live(w.id).filter(|l| l.alive()) {
+                (crate::views::runs::summary(l), Act::Open(What::Run(w.id)))
+            } else if w.steps.is_empty() {
+                (tr("Put the windows back").into(), Act::PutBack(w.name.clone()))
+            } else {
+                (tr("Start").into(), Act::RunWorkspace(w.id, false))
+            };
+            v.push(hit(&w.name, &sub, IconRef::Glyph(g::TASK_VIEW), tr("Command"), act, s - 30));
         }
     }
     // "Windows recovery" is the page "Recovery", while "Windows Update" has it in its name.
@@ -452,6 +460,13 @@ mod tests {
         st.workspaces = serde_json::from_str(r#"[{"name":"Writing","windows":[{"app":"notepad","screen":"a","at":[0,0,0.5,1]}]}]"#).unwrap();
         assert!(matches!(&first(&st, "writing").act, Act::PutBack(n) if n == "Writing"));
         assert!(matches!(first(&st, "workspaces").act, Act::Open(What::Workspaces)));
+        st.workspaces = serde_json::from_str(r#"[{"id":3,"name":"Shop","steps":[{"do":"pause","secs":1}]}]"#).unwrap();
+        for typed in ["shop", "start shop", "lance-moi le workspace shop"] {
+            assert!(matches!(first(&st, typed).act, Act::RunWorkspace(3, false)), "{typed}");
+        }
+        assert!(results(&st, "do not start shop").iter().all(|h| !matches!(h.act, Act::RunWorkspace(..))));
+        st.runs = vec![smooth_core::runs::Live::begin(st.workspaces.by_id(3).unwrap().clone()).0];
+        assert!(matches!(first(&st, "shop").act, Act::Open(What::Run(3))), "it runs already");
     }
     #[test]
     fn modes_are_found_by_their_names() {

@@ -13,6 +13,29 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+- A letter written with AltGr, such as the Polish ą, no longer selects or cuts what is in a field.
+
+### Assistant
+
+- Give Smooth a key of your own for OpenAI, Google Gemini or Claude, or the address of a service that speaks like OpenAI, such as Ollama on your computer.
+  It is under *Settings → Assistant*, where you can also test it and choose a model. The key is encrypted for your Windows account and goes only to the
+  service you gave it for. Without a key nothing changes.
+
+- Then there is a chat: type `Chat` in Start, or put its island on the bar. The answer appears while it is written, with lists, links and code you can copy.
+  Shift+Enter begins a new line. Paste a picture, drop one on the panel, or send a screenshot there from its card. Leave the chat for a quarter of an hour and the
+  next time it begins anew, with the last conversation one click away; the others are in the list. After Windows has started it always begins anew.
+
+- Conversations are encrypted for your Windows account and stay on your computer, for as long as you choose. Nothing is sent before you press Send, and then
+  only the conversation itself with its pictures, never your clipboard or your screen. You are told when the model cannot see pictures, as far as the service says so, and when a conversation gets too long for it.
+
+- The AI can look after your workspaces if you switch that on under *Settings → Assistant*: "make a workspace for my shop, with the editor and npm run dev", "add a server to it", "start it". Whatever it wants to create, change, copy,
+  delete or force to end is shown to you first, with every command in full, and happens only after your click; most of it can be undone. Each thing it does leaves a line in the conversation. Passwords found in commands are not sent.
+  `start shop` in the chat works without asking the AI.
+
+- The AI can propose commands if you switch that on under *Settings → Assistant*: "run the tests and tell me what is wrong". You see every command in full and nothing runs before your click, in the background or in a window.
+  What deletes files, talks to the internet and the like is marked and takes a second click, but Smooth cannot tell whether a command is harmless: refuse what you do not understand. What a command writes is sent to the service
+  you chose, without what looks like a password. *Stop all that the AI has started* is in the menu of the bar.
+
 ### QR codes
 
 - Read the QR code in a picture or a screenshot, without your phone: from the card of a screenshot, or from the menu of a picture under Win+V. What it
@@ -25,6 +48,14 @@ those who use Smooth: what they will notice, in plain words.
 - Keep where your windows are under a name, and put them back there later: after a screen was unplugged, or when everything is in a mess. It is in the menu of the bar, and
   typing the name in Start does it too. Places are kept as parts of the screen, so half a screen stays half of any other. What is not open is not
   started, nothing is ever closed, and you are told how many windows are in place.
+- A workspace can also start what you work with, step by step: apps, servers, commands, pages in a browser, and waiting until a port answers. Typing its name in Start
+  is enough, also with "start" in front. A panel shows how far each step is, what a server writes, and what went wrong; a step can be tried again or skipped. Stopping
+  asks the servers to end as Ctrl+C does, "Close everything" also closes the windows that came with it, and only what does not end by itself can be forced, after a question.
+  Servers go on while Smooth restarts or is updated, and are found again. Editors and other programs
+  that have one process for all their windows are never forced to end.
+- Workspaces and their steps are made and changed on a page of their own: the plus at the top of the list, and "Edit" and "Duplicate" in the menu of a workspace. They can
+  also be read from a file, and you see all of that before it can start for the first time.
+- `workspaces.json` is now encrypted for your Windows account, as commands may have passwords in them.
 
 ### Corners of the screen
 

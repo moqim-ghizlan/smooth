@@ -1,6 +1,10 @@
 //! Finding files through an index that is there already. Nothing is indexed here.
+mod arrivals;
 mod everything;
+mod find;
+pub use arrivals::{watch_all, Arrived, FOLDERS};
 pub use everything::search as everything;
+pub use find::{find as by_criteria, phrase, Cut, Found};
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
@@ -85,6 +89,11 @@ fn names(query: &str) -> Option<String> {
     (!names.is_empty()).then_some(names)
 }
 fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
+    // More than needed, as the folders of programs can fill the first ones.
+    Ok(ask(dir, filter, 4 * max)?.into_iter().filter(|h| of_use(&h.path)).take(max).collect())
+}
+/// Whatever the index knows, the last changed first.
+fn ask(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     let o = QueryOptions::new()?;
     o.SetFolderDepth(FolderDepth::Deep)?;
     o.SetIndexerOption(IndexerOption::OnlyUseIndexer)?;
@@ -93,14 +102,8 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     sort.Clear()?;
     sort.Append(&SortEntry { PropertyName: h!("System.DateModified").clone(), AscendingOrder: false })?;
     let dir = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?;
-    // More than needed, as the folders of programs can fill the first ones.
-    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, 4 * max as u32)?.join()?;
-    Ok(items
-        .into_iter()
-        .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
-        .filter(|h| of_use(&h.path))
-        .take(max)
-        .collect())
+    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
+    Ok(items.into_iter().filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) })).collect())
 }
 
 #[cfg(test)]

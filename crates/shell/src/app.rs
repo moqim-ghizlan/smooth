@@ -3,7 +3,8 @@
 use crate::ask::Audience;
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
-use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{floats, in_the_middle, stands, stood, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::runs::RUNNING;
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::ui::g;
@@ -133,6 +134,15 @@ pub enum Tick {
     Activation,
     /// Put what was chosen where the user was writing.
     Paste,
+    /// More of an answer has come than is shown, and than is written down.
+    Chat,
+    ChatSave,
+    /// What is on a card was there long enough to be seen.
+    ChatCard,
+    /// Somebody selects text at the edge of a conversation, which goes on scrolling.
+    Words,
+    /// A command of an AI has been running for a while.
+    Commands,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// Does a banner that was put away have to come back?
@@ -177,6 +187,12 @@ pub enum Tick {
     /// What an update has left behind can go.
     Clean,
     Save,
+    /// Has the window of a step come?
+    Runs,
+    /// Nobody may need the panel of a workspace any more.
+    RunSeen,
+    /// Read on in what a program of a workspace writes.
+    Output,
     Restyle,
     /// The sliders for the place and the size of the bar are at rest.
     Settled,
@@ -237,6 +253,7 @@ struct AgentsOf {
 /// What must be written to disk.
 #[derive(Default)]
 pub struct Unsaved {
+    pub running: bool,
     pub config: bool,
     pub todos: bool,
     pub own: bool,
@@ -334,8 +351,10 @@ pub struct App {
     /// What to show if no other song follows.
     next_track: Option<media::Track>,
     pub unsaved: Unsaved,
-    writer: store::Writer,
-    lister: wins::Lister,
+    pub ai: crate::ai::Gate,
+    pub talk: crate::chat::Talk,
+    pub writer: store::Writer,
+    pub lister: wins::Lister,
     icon_retries: smooth_core::icons::Retries,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
@@ -362,6 +381,12 @@ pub struct App {
     pub switch_cursor: Option<(i32, i32)>,
     /// Where and when a click opened the panel.
     pub opened: Option<((i32, i32), Instant)>,
+    /// Where and when a panel was taken hold of.
+    pub held: Option<((i32, i32), Instant)>,
+    /// The last clicks on the text of messages.
+    pub words: crate::input::Taps,
+    /// A panel that stays open comes back when Start or the switcher, which has taken its place, is gone.
+    kept: Option<Panel>,
     /// The screen the windows to choose from were gathered for.
     pub switch_on: isize,
     /// The finger on a touch screen.
@@ -458,6 +483,8 @@ pub struct App {
     pub corners: crate::corners::Corners,
     /// Windows are on their way to where they were.
     pub putting_back: bool,
+    /// What workspaces have started; see `runs`.
+    pub going: crate::runs::Going,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// One of our own events that was just written down, to scroll to.
@@ -533,7 +560,7 @@ impl App {
         st.stash.most = Some(st.cfg.feeds.remember);
         st.later = store::load_with(&file(LATER), vault::unseal);
         st.later.mend(util::local_now());
-        st.workspaces = store::load(&file(WORKSPACES));
+        st.workspaces = store::load_with(&file(WORKSPACES), vault::unseal);
         st.screen = store::load(&file(SCREEN));
         st.habits = store::load(&file(HABITS));
         st.contrast = util::contrast();
@@ -541,6 +568,8 @@ impl App {
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         st.installed = crate::install::installed();
+        let ai = crate::ai::Gate::open(&mut st);
+        st.chat.left = crate::chat::left();
         media::quiet(&st.cfg.pill.quiet);
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -558,7 +587,12 @@ impl App {
         };
         let writer = {
             let link = link.clone();
-            store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
+            store::Writer::new(move |u| {
+                link.send(match u {
+                    store::Undone::Write(p) => Msg::NotSaved(p),
+                    store::Undone::Remove(p) => Msg::NotRemoved(p),
+                })
+            })
         };
         let start_now = st.now;
         let mut a = App {
@@ -579,6 +613,8 @@ impl App {
             timers: vec![],
             next_track: None,
             unsaved: Unsaved::default(),
+            ai,
+            talk: Default::default(),
             writer,
             lister: wins::Lister::default(),
             icon_retries: Default::default(),
@@ -596,6 +632,9 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             opened: None,
+            held: None,
+            words: Default::default(),
+            kept: None,
             switch_on: 0,
             finger: None,
             touched: None,
@@ -653,6 +692,7 @@ impl App {
             taking: None,
             corners: Default::default(),
             putting_back: false,
+            going: Default::default(),
             reveal: false,
             written: None,
             apps_at: None,
@@ -698,6 +738,7 @@ impl App {
         std::mem::forget(os::files::watch(&util::data_dir(), move || link.send(Msg::DataChanged)));
         a.watch_sources();
         a.refresh_apps();
+        a.find_runs();
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         a.wallpaper();
         a.power();
@@ -784,6 +825,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.watch_chat();
         if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
@@ -792,6 +834,9 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+            if self.chat_painted() {
+                self.refresh(topic::CHAT);
+            }
             if self.renew_tip() {
                 self.refresh(topic::VIEW);
             }
@@ -1098,6 +1143,11 @@ impl App {
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Tick::Paste => self.go_on_pasting(),
+            Tick::Chat => self.dirty |= topic::CHAT,
+            Tick::ChatSave => self.save_chats(),
+            Tick::ChatCard => self.card_ripe(),
+            Tick::Words => self.scroll_words(),
+            Tick::Commands => self.watch_commands(),
             Tick::Land => self.land(),
             Tick::Banner => {
                 if self.banner.missed() {
@@ -1155,7 +1205,7 @@ impl App {
             Tick::Regain => {
                 // It did not come back, so the panel would stay open without it.
                 let front = wins::foreground();
-                if self.shown.panel.is_some() && !self.soft && !self.panel().is_some_and(in_the_middle) && !self.screens.iter().any(|s| s.input == front) {
+                if self.shown.panel.is_some() && !self.soft && !self.panel().is_some_and(in_the_middle) && !self.stays_open() && !self.screens.iter().any(|s| s.input == front) {
                     self.close(false);
                 }
             }
@@ -1198,7 +1248,7 @@ impl App {
                 }
             }
             Tick::Files => {
-                let q = self.st.query(Field::Search).trim().to_string();
+                let q = self.slash_wants().unwrap_or_else(|| self.st.query(Field::Search).trim().into());
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
@@ -1279,6 +1329,9 @@ impl App {
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
+            Tick::Runs => self.run_windows(),
+            Tick::RunSeen => self.run_seen(self.active),
+            Tick::Output => self.read_output(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
             // Everything is built anew for another size, which would pull a slider from under the pointer.
@@ -1358,8 +1411,10 @@ impl App {
                 }
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
+                let menu = here(&self.shown.menu);
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                let leaves = !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) && !self.watches_run();
+                if leaves {
                     // Only once: a game that wants the keyboard back must get it.
                     let opened = self.took_from_game.take().map(|t| t.elapsed());
                     if lost_to_nobody(opened, wins::minimized(self.before), clicked()) {
@@ -1367,14 +1422,21 @@ impl App {
                         self.after(Tick::Regain, 500);
                         return;
                     }
+                }
+                if leaves && !self.stays_open() {
                     self.close(false);
                 } else if !on {
-                    if here(&self.shown.menu) {
+                    if menu {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    if self.stays_open() || matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_) | What::Edit | What::Clone)) {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
+                    }
+                    let front = wins::foreground();
+                    if self.stays_open() && !self.screens.iter().any(|s| s.input == front) {
+                        // Whoever has the keyboard now has chosen so, and nothing is given back later.
+                        self.before = 0;
                     }
                 }
             }
@@ -1917,6 +1979,9 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             Msg::NotSaved(p) => self.not_saved(&p),
+            Msg::NotRemoved(p) => self.chat_not_removed(p),
+            Msg::ChatSaved(n) => self.chat_saved(n),
+            Msg::ChatFound(c) => self.chat_found(&c),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
@@ -2085,6 +2150,15 @@ impl App {
                 self.putting_back = false;
                 self.say(&name, &done.text());
             }
+            Msg::Running(at, run) => self.running(at, run),
+            Msg::Port(port, held) => self.slash_port(port, held),
+            Msg::Run(at, news) => self.run_news(at, news),
+            Msg::Checked(w, problems) => self.checked(*w, problems),
+            Msg::Given(w) => self.given(w.map(|w| *w)),
+            Msg::Chosen(part, path) => self.picked_for(part, path),
+            Msg::Cloned(turn, found, raised) => self.cloned(turn, *found, raised),
+            Msg::Output(o) => self.output(o),
+            Msg::Found(all) => self.found_runs(all),
             // They may have been switched off while they were read.
             Msg::Bookmarks(files, v) if st.cfg.search.bookmarks => {
                 (self.bookmark_files, st.bookmarks) = (files, v);
@@ -2105,6 +2179,7 @@ impl App {
                     crate::search::sort(&mut st.results);
                     self.dirty |= topic::SEARCH;
                 }
+                self.slash_files(&q, v.iter().filter(|f| !f.folder).map(Into::into).collect());
             }
             Msg::Reads(yes) => {
                 st.reads = Some(yes);
@@ -2214,14 +2289,19 @@ impl App {
             Msg::Kept(Err(e)) => self.say(tr("That did not work"), &e),
             Msg::Loaded(None) => self.say(tr("That did not work"), tr("This file does not hold settings of Smooth")),
             Msg::Loaded(Some(new)) => {
-                // Which programs start is not for a file to say that may come from somebody else.
+                // Which programs start is not for a file to say that may come from somebody else, nor who is told what is asked.
                 self.set(|c| {
                     let general = smooth_core::config::General { welcomed: c.general.welcomed, ..new.general.clone() };
-                    *c = Config { general, tools: std::mem::take(&mut c.tools), ..*new };
+                    // Nor for how long conversations are kept.
+                    *c = Config { general, chat: std::mem::take(&mut c.chat), tools: std::mem::take(&mut c.tools), assistant: std::mem::take(&mut c.assistant), ..*new };
                 });
                 self.say(tr("The settings are loaded"), "");
             }
             Msg::Picked(p) => self.picked(p),
+            Msg::Ai(turn, e) => self.ai_says(turn, e),
+            Msg::ChatPicture(p) => self.chat_picture(p),
+            Msg::ChatLook(id, n, p) => self.chat_look(id, n, p),
+            Msg::AiModels(turn, r) => self.ai_models(turn, r),
             Msg::Drives(d) => {
                 if self.st.drives != d {
                     self.st.drives = d;
@@ -2492,7 +2572,7 @@ impl App {
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
         if s.edge.upright() {
-            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
+            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents | Pill::Runs).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
         (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
     }
@@ -2755,6 +2835,7 @@ impl App {
             }
         }
         self.activated();
+        self.run_windows();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
             self.close(!self.soft);
@@ -2856,6 +2937,11 @@ impl App {
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && self.covered.contains(&p.monitor) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
+        // So do the others that stay. What has the keyboard counts, or one could not be opened over a game at all.
+        let left = foreground != self.before && self.shown.panel.as_ref().is_some_and(|p| self.covered.contains(&p.monitor) && wins::fullscreen(foreground) == Some(p.monitor));
+        if left && self.stays_open() {
+            self.close(false);
+        }
         self.aside();
     }
     /// Show as much of the bar on each screen as is wanted there.
@@ -2876,7 +2962,7 @@ impl App {
             // As the taskbar of Windows does, until somebody has looked.
             let called = away && !full && self.st.cfg.bar.on_alert && self.st.alerts(id) && !self.quiet();
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what) || stood(&self.st, &p.what).is_some());
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
@@ -3014,6 +3100,9 @@ impl App {
         if what != What::Start {
             self.st.start_folder = None;
         }
+        if !matches!(what, What::Clone | What::Menu(_)) {
+            self.end_clone();
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -3027,6 +3116,7 @@ impl App {
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
+            What::Workspaces => Island::Workspaces,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -3040,6 +3130,12 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
+        let over = |w: Option<&What>| matches!(w, Some(What::Start | What::Switcher));
+        if !over(Some(&what)) {
+            self.kept = None;
+        } else if !over(self.panel()) {
+            self.kept = self.shown.panel.clone().filter(|_| self.stays_open());
+        }
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
         self.theirs.replaced(self.shown.panel.as_ref().map(|p| &p.what), &what);
@@ -3052,6 +3148,8 @@ impl App {
         self.st.monitor = monitor;
         self.show_focus(None);
         self.set_field(None);
+        // Not by chance still there when somebody else looks at the page.
+        self.forget_typed_key();
         if fresh {
             if what == What::Start {
                 self.theirs.opened();
@@ -3091,6 +3189,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.forget_typed_key();
         self.theirs.replaced(self.shown.panel.as_ref().map(|p| &p.what), &what);
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
@@ -3178,6 +3277,11 @@ impl App {
             }
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Chat) => {
+                // What was being written has to be there before the first key is.
+                self.load_chats();
+                self.set_field(Some(Field::Chat));
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -3191,7 +3295,14 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [
+                    (Field::Name, &c.general.name),
+                    (Field::Words, &c.pill.words),
+                    (Field::Engine, &c.search.own),
+                    (Field::Github, &c.feeds.github),
+                    (Field::AiAddress, &c.assistant.address),
+                    (Field::AiModel, &c.assistant.model),
+                ] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -3215,12 +3326,14 @@ impl App {
         match p.what {
             What::Switcher => self.clear_switch(),
             What::Start => self.theirs.closed(),
+            What::Clone => self.end_clone(),
             _ => {}
         }
         self.commit_field();
         self.set_field(None);
         self.st.start_folder = None;
         self.forget_password();
+        self.forget_typed_key();
         self.st.only = None;
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
@@ -3236,7 +3349,22 @@ impl App {
         }
         self.before = 0;
         self.took_from_game = None;
+        self.shown.panel = self.kept.take().filter(|k| !self.game && self.screen(k.monitor).is_some());
         self.leave_to_game();
+    }
+    /// Whether the open panel stays there until somebody closes it, whatever else is clicked.
+    pub fn stays_open(&self) -> bool {
+        !self.st.cfg.general.close_outside && !self.soft && self.panel().is_some_and(|w| stands(w).is_some())
+    }
+    /// Something else comes forward: close what is open, unless it stays.
+    pub fn step_back(&mut self) {
+        if !self.stays_open() {
+            return self.close(false);
+        }
+        self.end_peek();
+        self.clear_tray_menu();
+        self.close_menu();
+        self.shown.tip = None;
     }
     /// While the switcher is open a click anywhere is about it, on every screen. It has no focus to lose that would tell of
     /// a click beside it.
@@ -3940,6 +4068,9 @@ impl App {
         if was.pill != now.pill {
             self.lyrics();
         }
+        if (was.assistant.service, &was.assistant.address) != (now.assistant.service, &now.assistant.address) {
+            self.ai_moved();
+        }
         self.st.stash.most = Some(now.feeds.remember);
         if was.weather.town != now.weather.town {
             self.st.weather = None;
@@ -4076,7 +4207,11 @@ impl App {
             ok &= serde_json::to_vec(&st.later).is_ok_and(|b| to.write(file(LATER), b, vault::seal_or_drop).is_ok());
         }
         if u.workspaces {
-            ok &= to.save(file(WORKSPACES), &st.workspaces).is_ok();
+            // A command may have a password in it.
+            ok &= serde_json::to_vec(&st.workspaces).is_ok_and(|b| to.write(file(WORKSPACES), b, vault::seal).is_ok());
+        }
+        if u.running {
+            ok &= serde_json::to_vec(&st.runs).is_ok_and(|b| to.write(file(RUNNING), b, vault::seal).is_ok());
         }
         if u.screen {
             ok &= to.save(file(SCREEN), &st.screen).is_ok();
@@ -4092,6 +4227,9 @@ impl App {
     }
     /// The same for a file that could not be written on the other thread.
     fn not_saved(&mut self, path: &Path) {
+        if self.chat_not_saved(path) {
+            return;
+        }
         let u = &mut self.unsaved;
         match path.file_name().and_then(|n| n.to_str()) {
             Some(CONFIG) => u.config = true,
@@ -4100,6 +4238,7 @@ impl App {
             Some(STASH) => u.stash = true,
             Some(LATER) => u.later = true,
             Some(WORKSPACES) => u.workspaces = true,
+            Some(RUNNING) => u.running = true,
             Some(SCREEN) => u.screen = true,
             Some(HABITS) => u.habits = true,
             _ => return,
@@ -4109,6 +4248,7 @@ impl App {
     /// Save, and wait for the disk: the program or the computer may be gone in a moment.
     pub fn save_now(&mut self) {
         self.save();
+        self.save_chats();
         self.writer.finish();
     }
 

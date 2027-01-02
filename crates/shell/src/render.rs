@@ -134,6 +134,246 @@ fn sing(st: &mut State) {
         t.position = 89.0;
     }
 }
+/// An AI that answers, with a made-up end of a key.
+fn known(st: &mut State) {
+    let model = |id: &str, name: &str| smooth_core::ai::Model { id: id.into(), name: name.into(), ..Default::default() };
+    let models = vec![model("small", "Small"), model("large", "Large"), model("large-2", "Large 2")];
+    st.cfg.assistant.model = "large".into();
+    st.drafts.insert(Field::AiModel, TextBox::new("large"));
+    st.assistant = crate::ai::Shown { ready: true, tail: Some("1Rf6".into()), kept: true, tried: Some(Ok(())), models, ..Default::default() };
+}
+/// As somebody has it in the evening: an editor, two servers, a page, and things of which nobody knows enough.
+pub fn evening() -> crate::clone::Cloning {
+    use smooth_core::clone::{found, opened, Bar, Process, Raw, Window};
+    use smooth_core::workspaces::Place;
+    let window = |app: &str, name: &str, exe: &str, title: &str, pid| {
+        let place = Some(Place { app: app.into(), screen: "a".into(), at: [0.0, 0.0, 0.5, 1.0], maximized: false, minimized: false });
+        Window { app: app.into(), name: name.into(), target: app.into(), exe: exe.into(), title: title.into(), pid, place, ..Default::default() }
+    };
+    let process = |pid, parent, exe: &str, line: &str| Process { pid, parent, since: pid.into(), exe: exe.into(), line: line.into() };
+    let page = |address: &str, others: &[&str]| Bar::Page { address: address.into(), others: others.iter().map(|s| s.to_string()).collect() };
+    let (node, power) = (r"C:\Program Files\nodejs\node.exe", r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    let npm = r#"node "C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js" run dev"#;
+    let raw = Raw {
+        windows: vec![
+            window("code", "Visual Studio Code", r"C:\Apps\Code.exe", "views.py - shop - Visual Studio Code", 2),
+            window("wt", "Terminal", r"C:\Apps\WindowsTerminal.exe", "Windows PowerShell", 10),
+            Window { bar: page("localhost:5173", &["Django documentation", "Vite", "News", "Weather"]), ..window("chrome", "Google Chrome", r"C:\Apps\chrome.exe", "Shop", 30) },
+            Window { bar: page("https://example.com/orders?token=abc&page=2", &[]), ..window("chrome", "Google Chrome", r"C:\Apps\chrome.exe", "Orders", 30) },
+            window("notepad", "Notepad", r"C:\Windows\notepad.exe", "To do", 31),
+        ],
+        processes: vec![
+            process(10, 1, r"C:\Apps\WindowsTerminal.exe", ""),
+            process(11, 10, power, "powershell.exe"),
+            process(12, 11, node, npm),
+            process(14, 12, node, r#"node "C:\Projects\shop\client\node_modules\vite\bin\vite.js""#),
+            process(15, 10, power, "powershell.exe"),
+            process(16, 15, r"C:\Python\python.exe", "python manage.py runserver 8000"),
+            process(17, 10, power, "powershell.exe"),
+            process(18, 17, r"C:\Apps\stripe.exe", "stripe listen --api-key a7Kq2Zx9Lm4Tb8Wd1Rf6"),
+        ],
+        ports: vec![(5173, 14), (8000, 16)],
+        editors: opened(r#"{"windowsState":{"lastActiveWindow":{"folder":"file:///c%3A/Projects/shop"}}}"#).into_iter().map(|o| ("code".to_string(), o)).collect(),
+    };
+    let there = |p: &str| [r"C:\Projects\shop", r"C:\Projects\shop\manage.py", r"C:\Projects\shop\client", r"C:\Projects\shop\client\package.json"].contains(&p);
+    crate::clone::Cloning { items: found(&raw, &there).items, private: 1, ..Default::default() }
+}
+/// An answer as an AI gives it.
+pub fn answer(c: &crate::clone::Cloning) -> String {
+    let n = |t: &str| c.items.iter().find(|i| i.step.whole().contains(t)).unwrap().step.id;
+    format!(
+        r#"{{"name":"Shop","groups":[{{"name":"Shop","items":[{{"n":{}}},{{"n":{},"name":"Back end"}},{{"n":{},"name":"Front end"}},{{"n":{}}}]}},{{"name":"Orders","items":[{{"n":{}}}]}}],"out":[{}]}}"#,
+        n("code"),
+        n("manage.py"),
+        n("npm"),
+        n("5173"),
+        n("orders"),
+        n("notepad")
+    )
+}
+/// Conversations nobody had, and one of them at the point that `name` asks for. `None` if there is no such view.
+fn talk(st: &mut State, name: &str) -> Option<What> {
+    use crate::chat::{Note, PANEL};
+    use smooth_core::ai::{Event, Failure, Fault, Who, Why};
+    const CODE: &str = "Use `chunks`, it gives **slices** and copies nothing:\n\n```rust\nfn main() {\n    let days = [1, 2, 3, 4, 5, 6, 7];\n    for pair in days.chunks(2) {\n        println!(\"{pair:?}\");\n    }\n}\n```\n\n- The last one may be *shorter*\n- `chunks_exact` leaves the rest out\n\nMore is in [the documentation](https://doc.rust-lang.org/std/primitive.slice.html).";
+    known(st);
+    st.cfg.bar.put(Island::Chat, Some(smooth_core::config::Zone::Right));
+    let (now, model) = (os::util::now(), |st: &mut State, images, room| st.assistant.models.iter_mut().for_each(|m| (m.images, m.room) = (images, room)));
+    let c = &mut st.chat.all;
+    for (i, (q, ago)) in [("A cake without eggs", 20), ("Names for a sailing boat", 3), ("Why is the sky dark at night?", 1), ("A walk of two hours near the lake", 0)].into_iter().enumerate() {
+        let (at, turn) = (now - ago * 86_400, i as u64 + 1);
+        c.begin(at);
+        c.say(q, 0, at);
+        c.answer(turn, at);
+        c.hear(turn, &Event::Text("Gladly.".into()), at, true);
+        c.hear(turn, &Event::End(Why::Done), at, true);
+    }
+    let first = c.index.chats.iter().map(|h| h.id).min()?;
+    c.star(first);
+    let last = c.shown().id;
+    c.begin(now);
+    if name == "chat-keyless" {
+        st.assistant.ready = false;
+        return Some(PANEL);
+    }
+    if name == "chat-empty" {
+        c.before = Some(last);
+        return Some(PANEL);
+    }
+    let now_at = now;
+    c.say("How do I go through a list two at a time in Rust?", 0, now);
+    c.answer(9, now);
+    let end = |c: &mut smooth_core::chat::Chats, text: &str, how: Event| {
+        c.hear(9, &Event::Text(text.into()), now, true);
+        c.hear(9, &how, now, true);
+    };
+    match name {
+        "chat" => end(c, CODE, Event::End(Why::Done)),
+        "chat-waiting" => {}
+        "chat-coming" => {
+            c.hear(9, &Event::Text(CODE[..150].into()), now, true);
+        }
+        "chat-error" => end(c, "Use `chunks`, it gives", Event::End(Why::Failed(Failure::new(Fault::Offline)))),
+        "chat-stopped" => {
+            c.hear(9, &Event::Text("Use `chunks`, it gives".into()), now, true);
+            c.stop(now, true);
+        }
+        "chat-long" | "chat-full" => {
+            end(c, CODE, Event::End(Why::Done));
+            let size = c.shown().size();
+            model(st, None, Some(if name == "chat-full" { size / 2 } else { size + size / 8 }));
+            st.drafts.insert(Field::Chat, TextBox::new("And three at a time?"));
+        }
+        "chat-picture" => {
+            end(c, CODE, Event::End(Why::Done));
+            model(st, Some(false), None);
+            st.drafts.insert(Field::Chat, TextBox::new("What does this error mean?\nIt only comes\nwith an empty list."));
+            (st.chat.pictures, st.chat.loading) = (vec![1], 1);
+            let picture: Vec<u8> = (0..64u8).flat_map(|i| [90 + i, 140, 220 - 2 * i, 255]).collect();
+            st.chat.looks.insert((smooth_core::chat::DRAFT, 1), Bitmap::new(8, 8, picture));
+        }
+        "chat-cut" => {
+            end(c, CODE, Event::End(Why::Done));
+            st.chat.note = Some(Note::Cut);
+        }
+        "chat-create" | "chat-change" | "chat-end" | "chat-done" | "chat-plain" | "chat-command" | "chat-commands" => {
+            use smooth_core::chat::{Piece, Said};
+            use smooth_core::deeds::{Card, Deal, Deed, Stand, Undo};
+            use smooth_core::runs::{Live, News, Program};
+            use smooth_core::workspaces::Workspace;
+            st.cfg.assistant.workspaces = true;
+            if name == "chat-plain" {
+                end(c, "Gladly.", Event::End(Why::Done));
+                st.chat.plain = Some("large".into());
+                return Some(PANEL);
+            }
+            let was: Workspace = serde_json::from_str(
+                r#"{"id":1,"name":"Shop","folder":"C:\\Projects\\shop","steps":[{"do":"app","target":"code","args":["-n","."],"name":"Editor"},
+                {"do":"run","line":"python manage.py runserver","lasts":true},{"do":"run","line":"npm run dev","lasts":true,"name":"Front end","folder":"client"},{"do":"port","port":5173}]}"#,
+            )
+            .ok()?;
+            let mut now = was.clone();
+            if name == "chat-create" {
+                // A long one, as nothing of it may be cut.
+                let long =
+                    format!("docker compose -f docker-compose.yml {} up --build", ["db", "cache", "mail", "queue", "search"].map(|s| format!("-f services/{s}/docker-compose.override.yml")).join(" "));
+                now.steps[1].what = smooth_core::steps::What::Run { line: long, shell: Default::default(), shown: true, lasts: true };
+                now.id = 0;
+            } else {
+                now.steps.remove(1);
+                now.steps[1].folder = Some("web".into());
+            }
+            let deed = |no, deal, stand| Deed { no, call: None, deal, name: "Shop".into(), id: 1, stand, card: None, undo: None, report: None, at: now_at };
+            let card = |deal, was: Option<&Workspace>, now: Option<&Workspace>| Some(Box::new(Card { deal, was: was.cloned(), now: now.cloned(), ..Default::default() }));
+            let command = |no, line: &str, stand| {
+                let c = smooth_core::ai::commands::Command {
+                    line: line.into(),
+                    folder: r"C:\Projects\shop".into(),
+                    shell: Default::default(),
+                    shown: false,
+                    lasts: false,
+                    why: "Start again from a clean folder".into(),
+                };
+                let warnings = smooth_core::ai::commands::check(&c).unwrap_or_default();
+                let card = (stand == Stand::Waiting).then(|| Box::new(Card { deal: Deal::Command, command: Some(c), warnings, ..Default::default() }));
+                Deed { name: line.into(), card, report: Some("It ended with the code 1 after 4 s. It has written:\n2 passed\n1 failed: the basket is empty".into()), ..deed(no, Deal::Command, stand) }
+            };
+            st.workspaces = serde_json::from_value(serde_json::json!([was])).ok()?;
+            let kept = st.workspaces.by_id(1)?.clone();
+            let deeds = match name {
+                "chat-create" => vec![Deed { card: card(Deal::Create, None, Some(&now)), ..deed(1, Deal::Create, Stand::Waiting) }],
+                "chat-change" => vec![deed(1, Deal::Read, Stand::Done), Deed { card: card(Deal::Change, Some(&was), Some(&now)), ..deed(2, Deal::Change, Stand::Waiting) }],
+                "chat-command" => vec![command(1, "Remove-Item node_modules -Recurse -Force\nnpm install", Stand::Waiting)],
+                "chat-commands" => vec![command(1, "npm test", Stand::Failed), command(2, "git status", Stand::Done), command(3, "git push --force", Stand::Refused)],
+                "chat-end" => vec![deed(1, Deal::Status, Stand::Done), Deed { card: card(Deal::Force, Some(&was), None), ..deed(2, Deal::Force, Stand::Waiting) }],
+                _ => vec![
+                    Deed { undo: Some(Box::new(Undo { was: None, now: Some(kept.clone()) })), ..deed(1, Deal::Create, Stand::Done) },
+                    deed(2, Deal::Delete, Stand::Refused),
+                    deed(3, Deal::Start, Stand::Done),
+                ],
+            };
+            if name != "chat-create" {
+                let mut l = Live::begin(kept).0;
+                l.heard(1, 1, News::Sent);
+                l.heard(2, 1, News::Started(Program { pid: 2, since: 1 }));
+                st.runs = vec![l];
+            }
+            let all = &mut st.chat.all;
+            let mut chat = all.take(all.shown().id)?;
+            let words = Piece::Text("I looked at it. This is what I would do:".into());
+            let parts = std::iter::once(words).chain(deeds.into_iter().map(Piece::Deed)).collect();
+            (chat.turns, chat.title) = (vec![Said::new(Who::User, vec![Piece::Text("Set up my shop".into())], now_at), Said::new(Who::Model, parts, now_at)], "Set up my shop".into());
+            all.put(chat);
+            st.chat.ripe = st.chat.card();
+            if name == "chat-commands" {
+                st.chat.unfolded.insert((st.chat.all.shown().id, 1));
+            }
+        }
+        "chat-slash" | "chat-slash-values" | "chat-slash-hint" | "chat-slash-held" | "chat-files" => {
+            end(c, CODE, Event::End(Why::Done));
+            let text = match name {
+                "chat-slash" => "/",
+                "chat-slash-values" => "/settings ",
+                "chat-slash-hint" => "/timer ",
+                "chat-slash-held" => "/timmer 10",
+                _ => "What is in @",
+            };
+            st.chat.slash.book.switch("stop", false);
+            st.recent = [r"C:\Work\Garden.txt", r"C:\One\Letter.txt", r"C:\Two\Letter.txt"].map(|p| (p.rsplit('\\').next().unwrap_or(p).into(), p.into())).into();
+            st.drafts.insert(Field::Chat, TextBox::new(text));
+            st.chat.slash.open = smooth_core::slash::token(&st.chat.slash.book, text, text.chars().count()).and_then(|t| crate::slash::offered(st, t));
+            if name == "chat-slash-held" {
+                let button = Some((tr("Send it as a message"), Act::Chat(crate::chat::Do::AsIs)));
+                let text = tr("There is no such command, so nothing was sent. Did you mean /{}?").replace("{}", "timer");
+                (st.chat.slash.open, st.chat.slash.said) = (None, Some(crate::slash::Said { button, ..crate::slash::Said::bad(text) }));
+            }
+        }
+        "chat-selected" | "menu-chat-words" => {
+            use smooth_core::select::{Grain, Kind, Piece, Place, Selection};
+            end(c, CODE, Event::End(Why::Done));
+            if name == "menu-chat-words" {
+                return Some(What::Menu(Menu::Words));
+            }
+            // From within the question into the code of the answer.
+            let (from, to) = (Place { turn: 0, piece: 0, unit: 9 }, Place { turn: 1, piece: 1, unit: 46 });
+            let ends = [Piece::new(0, Kind::Written, c.shown().turns[0].text()), Piece::new(1, Kind::Code, CODE.into())];
+            let all = [(0, &ends[0]), (1, &ends[1])];
+            let mut s = Selection::start(c.shown().id, from, Grain::Word, &all);
+            s.to(to, &all);
+            st.chat.picked = Some(s);
+        }
+        "chat-list" | "menu-chat" | "menu-chats" => {
+            st.chat.list = true;
+            match name {
+                "menu-chat" => return Some(What::Menu(Menu::Chat(first))),
+                "menu-chats" => return Some(What::Menu(Menu::ForgetChats)),
+                _ => {}
+            }
+        }
+        _ => return None,
+    }
+    Some(PANEL)
+}
 /// What a timer says at its end.
 fn over(st: &State) -> Toast {
     let note = os::notify::Note { app: smooth_core::APP.into(), aumid: String::new(), title: tr("Time is up").into(), body: smooth_core::i18n::exact(600), source: None, ..st.notes[0].clone() };
@@ -219,6 +459,111 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             } else {
                 What::Workspaces
             }
+        }
+        "run" | "run-failed" | "run-output" | "run-stuck" | "review" | "pill-run" | "menu-end-run" => {
+            use smooth_core::runs::{Live, News, Program, Why, Wish};
+            st.workspaces = serde_json::from_str(
+                r#"[{"id":1,"name":"Shop","folder":"C:\\Projects\\shop","steps":[{"do":"app","target":"code","args":["-n","."],"name":"Editor"},{"do":"run","line":"python manage.py runserver","lasts":true},
+                {"do":"run","line":"npm run dev","lasts":true,"name":"Front end","folder":"client"},{"do":"port","port":5173},{"do":"pages","browser":"chrome","urls":["http://localhost:5173","http://localhost:8000"]}]}]"#,
+            )
+            .ok()?;
+            let w = st.workspaces.by_id(1)?.clone();
+            if name == "review" {
+                st.review = Some(Review { problems: vec![(3, smooth_core::steps::Problem::Folder(r"C:\Projects\shop\client".into()))], workspace: w, accepted: false });
+                return Some(vec![What::Review]);
+            }
+            let mut l = Live::begin(w).0;
+            l.heard(1, 1, News::Sent);
+            for step in [2, 3] {
+                l.heard(step, 1, News::Started(Program { pid: step, since: 1 }));
+                l.heard(step, 1, News::Ready);
+            }
+            match name {
+                "run" => {}
+                "run-failed" => drop(l.heard(4, 1, News::Failed(Why::Taken(5173, "node.exe".into())))),
+                "run-late" => drop(l.heard(4, 1, News::Failed(Why::NoAnswer(5173)))),
+                _ => {
+                    l.heard(4, 1, News::Ready);
+                    l.heard(5, 1, News::Sent);
+                }
+            }
+            if matches!(name, "run-stuck" | "menu-end-run") {
+                l.asked(Wish::Stop);
+                l.heard(3, 1, News::Resists);
+            }
+            if name == "run-output" {
+                st.output = Some(Output { id: 1, step: 3, text: "> shop@1.0.0 dev\n> vite\n\n  VITE ready in 412 ms\n\n  Local: http://localhost:5173/".into(), size: 90 });
+            }
+            st.runs = vec![l];
+            match name {
+                "pill-run" => {
+                    quiet(st);
+                    return Some(vec![]);
+                }
+                "menu-end-run" => What::Menu(Menu::EndRun(1)),
+                _ => What::Run(1),
+            }
+        }
+        "clone" | "clone-look" | "clone-empty" | "clone-step" | "clone-sorted" | "clone-sent" => {
+            use crate::edits::Part;
+            use smooth_core::clone::sort;
+            known(st);
+            let mut c = evening();
+            match name {
+                "clone-look" => c = crate::clone::Cloning { looking: true, ..Default::default() },
+                "clone-empty" => c = crate::clone::Cloning { typed: "figma".into(), missing: vec!["figma".into()], ..Default::default() },
+                "clone-sent" => c.reads = true,
+                "clone-sorted" => {
+                    let s = sort::read(&answer(&c), &c.items)?;
+                    c.before = Some(c.items.clone());
+                    sort::apply(&mut c.items, &s);
+                }
+                "clone-step" => {
+                    let s = c.items.iter().find(|i| i.port == Some(8000))?.step.clone();
+                    let [main, _] = smooth_core::edits::texts(&s.what);
+                    for (p, t) in [(Part::Main, main.as_str()), (Part::StepName, "Back end"), (Part::StepFolder, s.folder.as_deref().unwrap_or_default())] {
+                        st.drafts.insert(Field::Clone(p), TextBox::new(t));
+                    }
+                    c.open = Some((s.id, s));
+                }
+                _ => {}
+            }
+            st.drafts.insert(Field::Clone(Part::Name), TextBox::new("Shop"));
+            st.cloning = Some(c);
+            What::Clone
+        }
+        "edit-new" | "edit" | "edit-step" | "edit-app" | "edit-problem" => {
+            use crate::edits::{Editing, Part};
+            use smooth_core::edits::texts;
+            use smooth_core::workspaces::Workspace;
+            let now: Workspace = if name == "edit-new" {
+                Workspace::default()
+            } else {
+                serde_json::from_str(
+                    r#"{"id":1,"name":"Shop","folder":"C:\\Projects\\shop","steps":[{"do":"app","target":"code","args":["-n","."],"name":"Editor"},{"do":"run","line":"npm install && npm run dev","lasts":true,"name":"Front end"},
+                    {"do":"run","line":"python manage.py runserver","lasts":true},{"do":"port","port":5173},{"do":"pages","browser":"chrome","urls":["localhost:5173"]}]}"#,
+                )
+                .ok()?
+            };
+            let step = match name {
+                "edit-app" => Some(0),
+                "edit-problem" => Some(1),
+                "edit-step" => Some(2),
+                _ => None,
+            };
+            let mut put = |p, t: &str| drop(st.drafts.insert(Field::Edit(p), TextBox::new(t)));
+            put(Part::Name, &now.name);
+            put(Part::Folder, &now.folder);
+            if let Some(s) = step.map(|n: usize| &now.steps[n]) {
+                let [main, more] = texts(&s.what);
+                put(Part::Main, &main);
+                put(Part::More, &more);
+                put(Part::StepName, &s.name);
+                put(Part::StepFolder, "");
+                st.field = Some(Field::Edit(Part::Main));
+            }
+            st.editing = Some(Editing { was: now.clone(), now, step });
+            What::Edit
         }
         "calendar" => What::Calendar,
         "month" => {
@@ -504,6 +849,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.cfg.search.engine, st.cfg.search.apps_as) = (Engine::Own, AppsAs::List);
             What::Settings(Page::Search)
         }
+        _ if name == "chat" || name.starts_with("chat-") || name.starts_with("menu-chat") => talk(st, name)?,
+        "settings-key" => {
+            known(st);
+            What::Settings(Page::Assistant)
+        }
+        "menu-model" => {
+            known(st);
+            What::Menu(Menu::Model)
+        }
+        "menu-key" => What::Menu(Menu::ForgetKey(None)),
         "menu-system" => What::Menu(Menu::System),
         "menu-letters" => What::Menu(Menu::Letters),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -772,7 +1127,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     }
                     if let Some((a, h)) = out.day {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx)));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx), &what));
                         p.unclip();
                     }
                 })?;
@@ -891,12 +1246,15 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
                 if let Some(c) = o.caret {
                     p.fill(c, 0.8, st.pal.accent);
                 }
+                if let Some(d) = o.wait {
+                    (0..3u8).for_each(|i| p.circle(d.x + 3.0 + 10.0 * f32::from(i), d.cy(), 3.0, st.pal.accent.alpha(1.0 - 0.3 * f32::from(i))));
+                }
             });
             p.unclip();
         }
         if let Some((r, h)) = out.day {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
+            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx), w));
             p.unclip();
         }
     });

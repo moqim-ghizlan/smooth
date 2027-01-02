@@ -1,4 +1,6 @@
 //! Right-click menus.
+use crate::chat::Do;
+use crate::edits::Edit;
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
@@ -194,6 +196,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::LAYERS, tr("Mode"), Act::Open(What::Menu(Menu::Modes))));
             }
             v.push(i(g::TASK_VIEW, tr("Workspaces"), Act::Open(What::Workspaces)));
+            // What runs, and may be forgotten about.
+            v.extend(st.runs.iter().filter(|l| l.alive()).map(|l| i(NONE, &pair(&l.workspace.name, super::runs::summary(l)), Act::Open(What::Run(l.workspace.id)))));
+            if st.commanded().next().is_some() {
+                v.push(bad(g::STOP, tr("Stop all that the AI has started"), Act::Chat(crate::chat::Do::HaltAll)));
+            }
             v.extend([
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
@@ -220,12 +227,35 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             };
             Calendar::MAIN.map(line).into()
         }
-        Menu::Workspace(name) => vec![
-            i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())),
-            i(g::EDIT, tr("Rename"), Act::RenameWorkspace(name.clone())),
-            None,
-            bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),
-        ],
+        Menu::Workspace(name) => {
+            let Some(w) = st.workspaces.get(name) else { return vec![] };
+            let mut v = vec![];
+            if !w.steps.is_empty() {
+                v.push(i(g::PLAY, tr("Start"), Act::RunWorkspace(w.id, false)));
+            }
+            if !w.windows.is_empty() {
+                v.push(i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())));
+            }
+            v.extend([
+                i(g::EDIT, tr("Edit"), Act::Edits(Edit::Open(w.id))),
+                i(g::TEXT, tr("Rename"), Act::RenameWorkspace(name.clone())),
+                i(g::COPY, tr("Duplicate"), Act::Edits(Edit::Copy(w.id))),
+                i(g::FILE, tr("Save…"), Act::SaveWorkspace(w.id)),
+                None,
+                bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),
+            ]);
+            v
+        }
+        Menu::EndRun(id) => {
+            let Some(l) = st.live(*id) else { return vec![] };
+            vec![
+                says(QUESTION, tr("End {}?").replace("{}", &l.workspace.name)),
+                says(NOTE, tr("What is not saved in it is lost").into()),
+                None,
+                bad(g::STOP, tr("End"), Act::Wish(*id, smooth_core::runs::Wish::Force)),
+                i(g::CLOSE, tr("Cancel"), Act::None),
+            ]
+        }
         Menu::ReplaceWorkspace(name) => {
             vec![
                 says(QUESTION, name.clone()),
@@ -266,6 +296,23 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let now = st.cfg.search.engine;
             let line = |e: Engine, label: &str| i(if now == e { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c: &mut Config| c.search.engine = e)));
             Engine::KNOWN.iter().map(|k| line(k.0, k.1)).chain([None, line(Engine::Own, tr("Another one"))]).collect()
+        }
+        Menu::Model => {
+            let now = st.cfg.assistant.model.as_str();
+            st.assistant.models.iter().map(|m| i(if m.id == now { g::CHECK } else { NONE }, &m.name, Act::AiModel(m.id.clone()))).collect()
+        }
+        Menu::ForgetKey(next) => {
+            let does = next.map_or(Act::ForgetKey, Act::AiService);
+            vec![says(QUESTION, tr("Forget this key?").into()), None, bad(g::DELETE, tr("Forget"), does), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
+        Menu::Chat(id) => {
+            let kept = st.chat.all.index.get(*id).is_some_and(|h| h.kept);
+            let star = if kept { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
+            vec![i(star.0, star.1, Act::Chat(Do::Star(*id))), None, bad(g::DELETE, tr("Delete"), Act::Chat(Do::Forget(*id)))]
+        }
+        Menu::Words => vec![i(g::COPY, tr("Copy"), Act::Chat(Do::CopyWords)), i(g::CHAT, tr("Ask the AI"), Act::Chat(Do::AskWords))],
+        Menu::ForgetChats => {
+            vec![says(QUESTION, tr("Delete all conversations?").into()), None, bad(g::DELETE, tr("Delete"), Act::Chat(Do::ForgetAll)), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::System => {
             let tools = ["Installed apps", "Power options", "Event Viewer", "About this PC", "Device Manager", "Network connections", "Disk Management", "Computer Management"];
@@ -443,6 +490,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 StashKind::Text(_) if x.color().is_some() => v.extend(x.color().into_iter().flat_map(|c| [c.css_rgb(), c.css_hsl()]).map(|t| i(g::COPY, &t, Act::Copy(t.clone())))),
                 StashKind::Text(_) if x.link().is_some() => v.extend(x.link().map(|l| i(g::GLOBE, tr("Open link"), Act::Url(l.into())))),
                 StashKind::Image(p) => {
+                    if st.assistant.ready {
+                        v.push(i(g::CHAT, tr("Send to chat"), Act::Chat(Do::Take(p.clone()))));
+                    }
                     v.extend([i(g::WINDOW, tr("Open"), Act::Url(p.clone())), i(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]);
                     if st.reads == Some(true) {
                         v.push(i(g::TEXT, tr("Copy the text in it"), Act::Words(p.clone())));
@@ -480,7 +530,7 @@ fn letters(ui: &mut Ui) {
 /// So much of a list without end is seen at once. The half row says that there is more.
 const SEEN: f32 = 10.5 * ROW;
 fn scrolls(m: &Menu) -> bool {
-    *m == Menu::Fonts
+    matches!(m, Menu::Fonts | Menu::Model)
 }
 /// The languages are read down one column after the other, so that all of them are seen at once.
 fn columns(m: &Menu) -> usize {

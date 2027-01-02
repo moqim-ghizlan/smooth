@@ -221,6 +221,8 @@ pub enum Island {
     Disk,
     Network,
     Ai,
+    Chat,
+    Workspaces,
     Github,
     ScreenTime,
     Wallpaper,
@@ -240,6 +242,8 @@ impl Island {
         Island::Disk,
         Island::Network,
         Island::Ai,
+        Island::Chat,
+        Island::Workspaces,
         Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
@@ -334,10 +338,55 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub assistant: Assistant,
+    pub chat: ChatCfg,
     pub modes: Modes,
     pub screen_time: ScreenTimeCfg,
     pub corners: Corners,
     pub tools: Tools,
+}
+
+/// Which AI answers. The key for it is not here but in a file of its own, and is only good for this service at this address:
+/// these settings are written in clear, and are given to others.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Assistant {
+    pub service: crate::ai::Service,
+    /// As it was written. Only for `Other`, see `ai::base`.
+    pub address: String,
+    /// Empty until somebody chooses one. None is chosen for them: some cost many times as much as others.
+    pub model: String,
+    /// It may look at the workspaces and ask for changes, see `ai::tools`. Off, it does not even learn that there are any.
+    pub workspaces: bool,
+    /// It may propose commands, see `ai::commands`. Each needs a click. This is for one computer and its user only: a file with settings
+    /// from somebody else does not switch it on.
+    pub commands: bool,
+}
+
+choice!(
+    /// How long the conversations with an AI stay. `Not`: only until Smooth ends.
+    KeepChats { Always, Month, Not }
+);
+/// The conversations with the AI of `Assistant`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChatCfg {
+    /// After so many minutes away from it, it opens with a new conversation. 0: never.
+    pub new_after: u32,
+    pub keep: KeepChats,
+    /// The bigger of its two sizes.
+    pub large: bool,
+}
+impl Default for ChatCfg {
+    fn default() -> Self {
+        Self { new_after: 15, keep: KeepChats::Always, large: false }
+    }
+}
+impl ChatCfg {
+    /// The same in seconds, as `chat::opens` wants it.
+    pub fn wait(&self) -> Option<i64> {
+        (self.new_after > 0).then_some(i64::from(self.new_after) * 60)
+    }
 }
 
 /// What somebody wants to have different for a while, under a name. It lies on top of the settings and never changes them,
@@ -607,6 +656,19 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// A click elsewhere also closes the panels that have a cross.
+    pub close_outside: bool,
+    /// Those that were moved, by the name of their kind.
+    pub panels: BTreeMap<String, Stood>,
+}
+/// Where somebody has put a panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stood {
+    /// Its upper left corner on the screen, in units of the interface.
+    pub at: (f32, f32),
+    /// Only if that was changed too. Otherwise it goes on being as large as what is in it.
+    pub size: Option<(f32, f32)>,
 }
 
 /// Alt+Tab, unless it is left to Windows.
@@ -1291,6 +1353,8 @@ impl Default for General {
             second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
+            close_outside: true,
+            panels: BTreeMap::new(),
         }
     }
 }
@@ -1578,6 +1642,8 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            assistant: section(&t, "assistant"),
+            chat: section(&t, "chat"),
             modes: section(&t, "modes"),
             screen_time: section(&t, "screen_time"),
             corners: section(&t, "corners"),
@@ -1612,6 +1678,10 @@ impl Config {
         }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
+        self.general.panels.retain(|_, p| {
+            let (x, y, (w, h)) = (p.at.0, p.at.1, p.size.unwrap_or_default());
+            [x, y, w, h].iter().all(|n| n.is_finite())
+        });
         self.bar.repair();
         let mut seen = std::collections::HashSet::new();
         self.quick.tiles.retain(|t| seen.insert(*t));
@@ -2294,5 +2364,18 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn which_ai_answers_is_read_line_by_line() {
+        use crate::ai::Service;
+        let c = Config::parse("[assistant]\nservice = \"other\"\naddress = \"http://localhost:11434\"\nmodel = \"llama\"\n");
+        assert_eq!(c.assistant, Assistant { service: Service::Other, address: "http://localhost:11434".into(), model: "llama".into(), workspaces: false, commands: false });
+        assert_eq!(Config::parse(&c.text().unwrap()).assistant, c.assistant);
+        let c = Config::parse("[assistant]\nservice = \"somebody\"\nmodel = \"x\"\nkey = \"never read\"\n");
+        assert_eq!(c.assistant, Assistant { model: "x".into(), ..Default::default() });
+        assert_eq!((c.chat.wait(), c.bar.zone(Island::Chat)), (Some(900), None), "its island is there when somebody wants it");
+        let c = Config::parse("[chat]\nnew_after = 0\nkeep = \"not\"\n");
+        assert_eq!((c.chat.wait(), c.chat.keep), (None, KeepChats::Not));
+        assert!(!c.text().unwrap().contains("never read"), "there is no place for a key");
     }
 }

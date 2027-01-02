@@ -81,6 +81,10 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::EndProcess(_)
             | Act::EndProgram(_)
             | Act::Set(_)
+            | Act::AiService(_)
+            | Act::AiModel(_)
+            | Act::ForgetKey
+            | Act::Chat(crate::chat::Do::Star(_) | crate::chat::Do::Forget(_) | crate::chat::Do::ForgetAll | crate::chat::Do::CopyWords | crate::chat::Do::AskWords)
             | Act::Hush(..)
             | Act::Only(_)
             | Act::RestartExplorer
@@ -91,6 +95,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::KeepWindows(_)
             | Act::RenameWorkspace(_)
             | Act::ForgetWorkspace(_)
+            | Act::Wish(..)
     )
 }
 
@@ -107,20 +112,20 @@ impl App {
         let _ = self.to.net.send(c);
     }
     pub fn run_dialog(&mut self) {
-        self.close(false);
+        self.step_back();
         util::thread("run", || {
             taskbar::run_dialog();
         });
     }
     pub fn show_desktop(&mut self) {
-        self.close(false);
+        self.step_back();
         if !taskbar::toggle_desktop() {
             self.say(tr("Show desktop"), tr("That did not work"));
         }
     }
     /// Does something with the virtual desktops, or says that Windows did not take it.
     fn at_desks(&mut self, done: impl FnOnce() -> bool) {
-        self.close(false);
+        self.step_back();
         if !self.run.hands_off && !done() {
             self.say(tr("Virtual desktops"), tr("That did not work"));
         }
@@ -148,7 +153,7 @@ impl App {
                 let mut point = (at.x, at.y);
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if let Slot::Bar(i) = at.slot {
-                    if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i)) {
+                    if !self.stays_open() && self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i)) {
                         let was = self.screen(at.monitor).and_then(|s| s.island(i));
                         // The keyboard goes back to the same window, only later.
                         let before = self.before;
@@ -211,7 +216,7 @@ impl App {
             Act::Admin(id) => self.launch(id, true),
             Act::Jump(exe, args) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 let link = self.link.clone();
                 util::thread("launch", move || tell(&link, util::run(&exe, &args, false), named(&exe)));
             }
@@ -264,7 +269,7 @@ impl App {
             }),
             Act::Uninstall(id) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 if let Some(a) = self.st.app(&id).cloned() {
                     if matches!(a.remove, Remove::Package(_)) {
                         self.say(&tr("Uninstalling {}").replace("{}", &a.name), "");
@@ -494,6 +499,17 @@ impl App {
             Act::KeepWindows(name) => self.keep_windows(&name),
             Act::RenameWorkspace(name) => self.rename_workspace(name),
             Act::ForgetWorkspace(name) => self.forget_workspace(&name),
+            Act::RunWorkspace(id, again) => self.run_workspace(id, again),
+            Act::Wish(id, w) => {
+                self.command_by_hand(id);
+                self.wish(id, w)
+            }
+            Act::Written(id, step) => self.show_output(id, step),
+            Act::LoadWorkspace => self.load_workspace(),
+            Act::AllowWorkspace => self.allow_workspace(),
+            Act::Edits(e) => self.edit_workspace(e),
+            Act::Clone(d) => self.do_clone(d),
+            Act::SaveWorkspace(id) => self.save_workspace(id),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
                 self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));
@@ -723,7 +739,7 @@ impl App {
             Act::RunDialog => self.run_dialog(),
             Act::Terminal(admin) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 let link = self.link.clone();
                 util::thread("terminal", move || {
                     // Where Windows has no terminal of its own, there is PowerShell.
@@ -733,7 +749,7 @@ impl App {
             }
             Act::Url(u) => {
                 self.expect();
-                self.close(false);
+                self.step_back();
                 let shot = u.starts_with("ms-screenclip:");
                 let (link, tools) = (self.link.clone(), self.st.cfg.tools.clone());
                 util::thread("open", move || {
@@ -800,6 +816,16 @@ impl App {
                 self.close(false);
                 jobs::load_settings(&self.link);
             }
+            Act::AiService(s) => self.ai_service(s),
+            Act::AiModel(id) => self.ai_model(id),
+            Act::ReplaceKey => self.replace_key(),
+            Act::ForgetKey => self.forget_key(),
+            Act::ShowKey => {
+                self.st.assistant.show ^= true;
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::TryKey => self.try_key(),
+            Act::Chat(d) => self.do_chat(d, at),
             Act::Claude(to) => {
                 let done = if to == Claude::Code { crate::install::claude_setup() } else { crate::install::claude_undo() };
                 match &done {
@@ -871,7 +897,7 @@ impl App {
         let away = front.is_some_and(|i| wins::minimized(w[i]));
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
-                self.close(false);
+                self.step_back();
                 self.poke(id, Poke::Dip);
                 wins::minimize(w[i]);
             }
@@ -890,7 +916,7 @@ impl App {
         let id = self.st.sender_of(&aumid, app);
         let front = wins::foreground();
         self.expect();
-        self.close(false);
+        self.step_back();
         // A window that stays where it is has to be brought. A program that is only starting would open two.
         if !self.windows_behind(&id).is_empty() {
             self.unanswered = Some((id.clone(), front));
@@ -919,7 +945,7 @@ impl App {
     fn call_back(&mut self, id: &str, i: &tray::Icon) {
         let front = wins::foreground();
         self.expect();
-        self.close(false);
+        self.step_back();
         self.starts(id);
         let (x, y) = self.pointer();
         tray::click(i, tray::Click::Left, x, y, windows::Win32::Foundation::RECT { left: x, top: y, right: x + 1, bottom: y + 1 });
@@ -946,7 +972,7 @@ impl App {
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
-        self.close(false);
+        self.step_back();
         self.starts(&id);
         let (link, name, profile) = (self.link.clone(), self.st.app_name(&id), self.st.profile(&id).cloned());
         util::thread("launch", move || {
@@ -962,7 +988,7 @@ impl App {
     /// Files were dropped on an app: it opens them.
     pub fn open_files(&mut self, id: String, files: Vec<String>) {
         self.expect();
-        self.close(false);
+        self.step_back();
         self.starts(&id);
         let exe = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.exe.clone()).unwrap_or_default();
         let (link, name, profile) = (self.link.clone(), self.st.app_name(&id), self.st.profile(&id).cloned());
@@ -1053,6 +1079,11 @@ impl App {
             self.after(Tick::Save, 500);
         }
     }
+    /// Word for word, whatever days and times are in it.
+    pub fn note_to_do(&mut self, text: &str) {
+        self.st.todos.push(Todo { text: text.into(), done: false, day: self.st.today() });
+        self.todos_changed();
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -1112,6 +1143,8 @@ impl App {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
             Field::Workspace => self.name_workspace(&text),
+            Field::Chat => self.do_chat(crate::chat::Do::Send, self.keyboard()),
+            Field::Edit(_) | Field::Clone(_) => self.set_field(None),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -1183,7 +1216,8 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::AiKey => self.keep_key(&text),
+            Field::Name | Field::Words | Field::Engine | Field::Github | Field::AiAddress | Field::AiModel => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1206,6 +1240,8 @@ impl App {
                 let name = feeds::github_user(&t).to_string();
                 self.set(|c| c.feeds.github = name)
             }
+            Field::AiAddress => self.set(|c| c.assistant.address = t),
+            Field::AiModel => self.set(|c| c.assistant.model = t),
             _ => {}
         }
     }

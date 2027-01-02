@@ -55,7 +55,11 @@ A finished download can wait there in the same way, if you switch that on under 
 
 **Workspaces** remember where your windows are. Arrange them as you like, give them a name with a right click on the bar, and that name puts them back
 later, from the same place or from the search. Only windows that are open move; nothing is started, closed or brought to you from another
-virtual desktop, and programs that run as administrator stay where they are.
+virtual desktop, and programs that run as administrator stay where they are. A workspace can also [start what you work with](#workspaces-that-start-something).
+*Settings → Islands → Workspaces* puts a button for them on the bar.
+
+**Panels like windows.** Drag the chat, the workspaces or the settings where nothing is to be clicked, and pull their edges to change their size. A double click there puts
+them back. With *Settings → General → Close when you click elsewhere* off they stay open while you work in other windows.
 
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
 the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
@@ -69,6 +73,11 @@ searched with the engine you like, or with an address of your own.
 
 **On a touch screen** a tap is a click, a finger that rests opens the menu, and lists scroll with it and go on when they are pushed.
 Tapping a text field calls the keyboard of Windows, and the bar and its panels move above it.
+
+**A chat with an AI** comes with a key of your own for OpenAI, Google Gemini or Claude, or with a service on your computer such as Ollama. Without one there is no trace
+of it. Give the key under *Settings → Assistant*, and open the chat by its name in Start or from its island. Answers appear while they are written, pictures can be pasted or dropped, and a new
+conversation begins by itself when you come back after a while. The ones before are in the list. Files other than pictures cannot be sent yet.
+If you switch it on, the AI can also [look after your workspaces](#workspaces-and-the-ai) and [propose commands](#commands-and-the-ai).
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
@@ -239,6 +248,8 @@ else talks to the network only once you switch it on:
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
+| Assistant | your key, when you press *Test*, to the service you gave it for: OpenAI, Google, Anthropic or an address of your own. It answers with its list of models |
+| Chat | what you send, with the conversation and the pictures before it and today's date, to the same service. Nothing is sent before you press Send, and never your clipboard, your screen or your name. Only if the AI may manage your workspaces, it can also read their names, folders (often with your user name in them) and commands, with the passwords it finds in them left out, and whether they are running. Only if it may propose commands, what those you have accepted have written is sent too: the first 2 KB and the last 10 KB, without what looks like a password. What one writes in a window of its own is not read |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
@@ -247,8 +258,12 @@ you drag out or open is an ordinary file from then on. The list can be switched 
 leaves out what password managers mark as private, and text that looks like an access key. What
 Illustrator copies is not looked at, because it would be disturbed; `not_from` under `[feeds]` in `config.toml` can name other programs. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
 switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
-also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in anywhere,
-and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which
+also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in. Smooth signs in nowhere
+by itself, and never reads the keys of another program, nor those in environment variables. The only key it uses is the one you may give it yourself under
+*Settings → Assistant*: it is encrypted for your Windows account in a file of its own, `ai-key`, never in `config.toml` or in settings you save to a file,
+and goes only to the service and address you gave it for. Where it cannot be encrypted, as in a folder set with `SMOOTH_HOME`, it is forgotten when Smooth ends. Your conversations
+and the pictures in them are in the folder `chats`, encrypted the same way, or only in memory where that is not possible. How long they stay is up to you. They also stay when you
+forget the key, so clear them first if they are to go as well. A picture that an answer mentions is not loaded, and a link opens only when you click it. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
 A program in the place of the taskbar sees more than most. None of this leaves your computer:
@@ -294,6 +309,71 @@ quiet = true
 What you leave out of a mode stays as it is. Choose one with a right click on the bar, by typing its name in Start, or with the tile *Mode* in quick settings,
 which you can switch on under *Settings → Quick settings*. The pill, the apps and the clock cannot be left out. The settings say where a mode has changed
 something, and what you choose there counts at once, also against the mode.
+
+## Workspaces that start something
+
+`start shop` in Start, and the editor, the servers and the pages of a project are there. The plus at the top of the list of workspaces makes a new one:
+give it a name and a folder, and add its steps one by one. *Edit* in the menu of a workspace changes it, *Duplicate* makes another one like it.
+
+*Save…* in the same menu writes a workspace into a file, for another computer or for somebody else, and the button beside the plus reads one. Such a file can also be written by hand:
+
+```json
+{
+  "name": "Shop",
+  "folder": "C:\\Projects\\shop",
+  "steps": [
+    { "do": "app", "target": "code", "args": ["-n", "."] },
+    { "do": "run", "name": "Back end", "line": "python -u manage.py runserver", "lasts": true },
+    { "do": "run", "name": "Front end", "line": "npm run dev", "folder": "client", "lasts": true },
+    { "do": "port", "port": 5173, "within": 60 },
+    { "do": "pages", "browser": "chrome", "urls": ["localhost:5173", "localhost:8000/admin"] }
+  ]
+}
+```
+
+| `do` | |
+|---|---|
+| `app` | an app by its name, its id or its file, and what it is given |
+| `run` | a command in `"shell"`: `"powershell"`, `"cmd"` or `"none"`. `lasts` is for a server, which is not meant to end; without it the next step waits until the command is done. `shown` gives it a window of its own |
+| `pages` | in a new window of that `browser`; without one they open wherever Windows opens them, and are never closed |
+| `port` | waits until something answers there. After `within` seconds it gives up, unless a server of the workspace is still running: that one may only be slow, so the waiting goes on |
+| `pause` | `secs` |
+
+Each step can have a `name`, a `folder` of its own, and `waits`: whether the next one comes only after it. You see all of it before it can start for the first time, and
+again when another program has changed it. What you write on the page yourself needs no such question. Load only what you understand: a workspace can do anything you can do.
+
+*Stop* asks the servers to end, like Ctrl+C. *Close everything* also closes the windows that came with the workspace, as their cross does, and never one that was there
+before or that Smooth is not sure about. Servers go on while Smooth restarts. Their programs never run as administrator; while Smooth itself does, no command is started.
+What runs inside Docker or WSL does not end with the command that started it there, so give `docker compose up` without `-d`. Python keeps back what it
+writes unless it is started with `-u`.
+
+Workspaces are encrypted for your Windows account. What their servers write is not, as they write it themselves: it is in `%LOCALAPPDATA%\Smooth\runs`, can get large with a
+server that talks a lot, and is deleted with the next start of Smooth after the server has ended.
+
+### Workspaces and the AI
+
+With *Settings → Assistant → The AI may manage my workspaces* you can say in the chat what you want: "make a workspace for my shop in C:\Projects\shop, with the editor and npm run dev",
+"add a second server to it", "start the shop", "is everything running?". It is off at first.
+
+The AI can only ask. To create, change, copy, delete or force something to end, Smooth shows you a card with every command in full, and nothing happens before you click. A start needs a click too, unless you have
+accepted exactly these steps before. Read a card as you would read a file from a stranger: what the AI proposes may be wrong. What was created, changed or deleted can be undone in the conversation for 30 days, as long as nobody has changed it since.
+
+Smooth looks for passwords and keys in the commands and sends a mark in their place. It finds what looks like one; a password that looks like any other word is sent along. The AI never sees what your servers write.
+`start shop` or `lance shop` in the chat starts that workspace at once, without the AI.
+
+### Commands and the AI
+
+With *Settings → Assistant → The AI may propose commands* you can ask for what a command can do: "run the tests in C:\Projects\shop and tell me what is wrong", "what is on port 8000?". It is off at first.
+
+- **Nothing runs before you click.** A card shows the whole command, its folder and its shell, and that very command is what runs. There is no way to accept all of them at once.
+- *Run* does it in the background, and you can read in the conversation what the AI got to see of it. *In a window* opens a terminal, for what asks questions; the AI does not see what is in it.
+- What is known to delete files, to lose work, to talk to the internet and the like is marked, and takes a second click. **Smooth cannot tell whether a command is harmless**, and a card without a mark only means that
+  nothing was recognized. If you do not understand a command, refuse it.
+- One that is neither a server nor in a window is stopped after 10 minutes, and three run at the same time at most. Stop one on its line or in its panel, or all of them from the menu of the bar: *Stop all that the AI has started*.
+- After a command the AI goes on by itself only while you have the conversation in front of you. Otherwise *Continue* waits for you there.
+- Nothing runs as administrator. While Smooth itself does, there are no commands. What a command has done cannot be undone by Smooth.
+
+A program or a web page can write something that is meant to mislead the AI. So read each command, also the fifth one. While one runs, its output is in `%LOCALAPPDATA%\Smooth\runs`, not encrypted.
 
 ## Limits from anywhere
 

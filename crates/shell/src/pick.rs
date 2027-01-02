@@ -30,7 +30,8 @@ fn ask(kind: &GUID, name: &str, pattern: PCWSTR, suggest: PCWSTR) -> Option<Stri
         d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: pattern }]).ok()?;
         if !suggest.is_null() {
             d.SetFileName(suggest).ok()?;
-            d.SetDefaultExtension(w!("toml")).ok()?;
+            // Behind the star and the dot.
+            d.SetDefaultExtension(PCWSTR(pattern.0.add(2))).ok()?;
         }
         d.Show(None).ok()?;
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
@@ -46,6 +47,23 @@ pub fn program() -> Option<String> {
 pub fn settings(save: bool) -> Option<String> {
     let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };
     ask(kind, tr("Settings"), w!("*.toml"), suggest)
+}
+
+/// A file with a workspace, in the same way.
+pub fn workspace(save: bool) -> Option<String> {
+    let (kind, suggest) = if save { (&FileSaveDialog, w!("Workspace.json")) } else { (&FileOpenDialog, PCWSTR::null()) };
+    ask(kind, tr("Workspaces"), w!("*.json"), suggest)
+}
+
+pub fn folder() -> Option<String> {
+    unsafe {
+        CoUninitialize();
+        let _com = Com(CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok());
+        let d: IFileDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+        d.Show(None).ok()?;
+        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+    }
 }
 
 /// Where the pointer is while a colour is being picked: x above, y below.

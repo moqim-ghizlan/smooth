@@ -16,6 +16,15 @@ struct Pick {
 #[serde(default)]
 pub struct Habits {
     picks: Vec<Pick>,
+    /// The commands of the chat, by their ids. Never what was written behind them.
+    commands: Vec<Used>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Used {
+    what: String,
+    times: u32,
+    /// Unix seconds.
+    last: i64,
 }
 
 /// More than anyone types in earnest; the ones not used for the longest go first.
@@ -73,6 +82,24 @@ impl Habits {
         }
         out
     }
+
+    /// A command of the chat was used.
+    pub fn used(&mut self, what: &str, now: i64) {
+        match self.commands.iter_mut().find(|u| u.what == what) {
+            Some(u) => (u.times, u.last) = (u.times.saturating_add(1), now),
+            None => self.commands.push(Used { what: what.into(), times: 1, last: now }),
+        }
+        if self.commands.len() > MOST {
+            self.commands.sort_by_key(|u| std::cmp::Reverse(u.last));
+            self.commands.truncate(MOST);
+        }
+    }
+    /// The commands by how often they were used, and then by when.
+    pub fn favourites(&self) -> Vec<&str> {
+        let mut all: Vec<_> = self.commands.iter().collect();
+        all.sort_by_key(|u| std::cmp::Reverse((u.times, u.last)));
+        all.into_iter().map(|u| u.what.as_str()).collect()
+    }
 }
 
 #[cfg(test)]
@@ -80,6 +107,19 @@ mod tests {
     use super::*;
     fn lift(h: &Habits, typed: &str, what: &str) -> i32 {
         h.lifts(typed).get(what).copied().unwrap_or(0)
+    }
+    #[test]
+    fn the_commands_that_are_used_most() {
+        let mut h: Habits = serde_json::from_str(r#"{"picks":[]}"#).unwrap();
+        assert!(h.favourites().is_empty());
+        for (n, what) in ["stop", "timer", "note", "timer"].into_iter().enumerate() {
+            h.used(what, n as i64);
+        }
+        assert_eq!(h.favourites(), ["timer", "note", "stop"]);
+        assert_eq!(serde_json::from_str::<Habits>(&serde_json::to_string(&h).unwrap()).unwrap(), h);
+        (0..500).for_each(|n| h.used(&n.to_string(), 10 + n));
+        assert_eq!(h.favourites().len(), MOST);
+        assert!(!h.favourites().contains(&"timer"), "too long ago");
     }
     #[test]
     fn what_was_chosen_comes_first_next_time() {

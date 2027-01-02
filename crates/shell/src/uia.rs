@@ -138,8 +138,8 @@ pub fn publish(a: &App) {
                     role: Some(spot.role),
                     r: px(r.offset(f.rect.x, f.rect.y)),
                     value: spot.value,
-                    text: field.map(|x| if x == Field::WifiPassword { String::new() } else { a.st.draft(x).to_string() }),
-                    secret: field == Some(Field::WifiPassword),
+                    text: field.map(|x| if x.secret() { String::new() } else { a.st.draft(x).to_string() }),
+                    secret: field.is_some_and(Field::secret),
                     hidden,
                 });
             }
@@ -156,6 +156,7 @@ pub fn publish(a: &App) {
         Some(What::Start) => a.st.results.get(a.st.selected).map(|h| format!("{}, {}", h.title, h.kind)),
         Some(What::Clips) => a.st.clips.get(a.st.selected).and_then(|id| a.st.stash.get(*id)).map(crate::views::clips::title),
         Some(What::Switcher) => a.st.switch.get(a.st.selected).and_then(|h| a.st.wins.iter().find(|w| w.hwnd == *h)).map(|w| w.title.clone()),
+        Some(w) if *w == crate::chat::PANEL => a.st.chat.slash.chosen(),
         _ => None,
     };
     let chosen = chosen.unwrap_or_default();

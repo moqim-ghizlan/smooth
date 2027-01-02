@@ -4,6 +4,7 @@ use crate::state::*;
 use smooth_compose::reading::starts_rtl;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::slides::{Line, Scene};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -38,6 +39,11 @@ pub mod g {
     pub const CLOSE: char = '\u{E711}';
     pub const CHECK: char = '\u{E73E}';
     pub const RIGHT: char = '\u{E76C}';
+    pub const CHAT: char = '\u{E8BD}';
+    pub const LIST: char = '\u{E700}';
+    pub const SEND: char = '\u{E74A}';
+    pub const WIDER: char = '\u{E740}';
+    pub const NARROWER: char = '\u{E73F}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
     pub const UP: char = '\u{E70E}';
@@ -80,6 +86,7 @@ pub mod g {
     pub const INFO: char = '\u{E946}';
     pub const LINK: char = '\u{E71B}';
     pub const SHIELD: char = '\u{EA18}';
+    pub const WARNING: char = '\u{E7BA}';
     pub const PICTURE: char = '\u{E8B9}';
     pub const TEXT: char = '\u{E8D2}';
     pub const MORE: char = '\u{E712}';
@@ -207,6 +214,8 @@ pub enum Drawn {
     Dot(Color),
     /// Text that glides together with its icon.
     Label(String, u16, Color),
+    /// What a panel is called, where another name can take its place.
+    Title(String, Color),
     /// The mark of Start.
     Mark,
     /// The same as four plain squares.
@@ -217,6 +226,10 @@ impl Drawn {
     pub fn turns(&self) -> bool {
         matches!(self, Drawn::Mark | Drawn::Squares)
     }
+    /// Words come and go without growing.
+    pub fn words(&self) -> bool {
+        matches!(self, Drawn::Label(..) | Drawn::Title(..))
+    }
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -225,6 +238,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Label(a, aw, ac), Drawn::Label(b, bw, bc)) => a == b && aw == bw && ac == bc,
+            (Drawn::Title(a, ac), Drawn::Title(b, bc)) => a == b && ac == bc,
             (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
             _ => false,
         }
@@ -249,12 +263,22 @@ pub struct Out {
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
+    /// The points that say that something is waited for, in the scrolled part.
+    pub wait: Option<Rect>,
+    /// What begins that far down in the scrolled part is new and rises to its place, once for each number.
+    pub rise: Option<(u64, f32)>,
+    /// Which of several views that give way to each other this is.
+    pub scene: Option<Scene>,
+    /// The lines of a list that fold up when they leave it.
+    pub rows: Vec<Line>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.
     pub verse: Option<(Rect, String, TextStyle)>,
     /// What belongs in the middle of the scrolled part.
     pub centre: Option<Rect>,
+    /// The scrolled part is read from its end, as a conversation is.
+    pub end: bool,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
 }
@@ -266,7 +290,7 @@ impl Out {
         self.sprites.iter_mut().for_each(|s| flip(&mut s.r));
         self.thumbs.iter_mut().for_each(|t| flip(&mut t.1));
         self.edits.iter_mut().for_each(|e| flip(&mut e.1));
-        self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(flip);
+        self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.wait).chain(&mut self.centre).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
@@ -622,6 +646,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Label(text, weight, color) => p.text(text, r, Ui::style(12.5, *weight, *color, Align::Left)),
+        Drawn::Title(text, color) => p.text(text, r, Ui::style(15.0, 600, *color, Align::Left)),
         // Four drops around a point, or four squares; the same in every language.
         Drawn::Mark | Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

@@ -1,5 +1,6 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use crate::ask::{self, Audience, Outcome, Who};
+use crate::state::Output;
 use smooth_core::agents::{Agent, Maker};
 use smooth_core::bookmarks::Bookmark;
 use smooth_core::color::Color;
@@ -48,9 +49,33 @@ pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 pub enum Msg {
     /// The windows of that workspace are back, or as many as could be.
     PutBack(String, crate::workspaces::Outcome),
+    /// A program of a workspace has started, and what becomes of its steps: the numbers of the workspace, the step and the turn.
+    Running((u64, u32, u32), Arc<os::runs::Run>),
+    Run((u64, u32, u32), smooth_core::runs::News),
+    /// The program that listens at a port, without a name if Windows does not tell.
+    Port(u16, Option<smooth_core::stats::Process>),
+    /// What would go wrong with that one.
+    Checked(Box<smooth_core::workspaces::Workspace>, Vec<(u32, smooth_core::steps::Problem)>),
+    /// The one from a file, if there was one in it.
+    Given(Option<Box<smooth_core::workspaces::Workspace>>),
+    /// A folder or a program for that field of the page for workspaces.
+    Chosen(crate::edits::Part, String),
+    /// What is open, for the page with that number, and how many windows were left out.
+    Cloned(u64, Box<smooth_core::clone::Found>, usize),
+    Output(Output),
+    /// What an earlier copy of us has started.
+    Found(crate::runs::Found),
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
+    /// A piece of the answer of an AI.
+    Ai(u64, smooth_core::ai::Event),
+    /// A picture to put next to what is being written to it, as it is sent and smaller; `None` if it is none.
+    ChatPicture(Option<(Vec<u8>, Pixels)>),
+    /// A small picture of one in a conversation.
+    ChatLook(u64, u32, Pixels),
+    /// The models of the service, or why there are none.
+    AiModels(u64, std::result::Result<Vec<smooth_core::ai::Model>, smooth_core::ai::Failure>),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
     /// Recordings of the song with that key; `None` if nobody answered.
@@ -96,6 +121,11 @@ pub enum Msg {
     Dropped(Vec<smooth_core::tasks::Shortcut>, Option<String>),
     /// A file that could not be written.
     NotSaved(PathBuf),
+    NotRemoved(PathBuf),
+    /// The writer is through with what the chat gave it up to this number.
+    ChatSaved(u64),
+    /// One that was missing in the list.
+    ChatFound(smooth_core::chat::Chat),
     Icon(String, Option<Pixels>),
     /// The id and the name of an app that is gone, or what went wrong.
     Uninstalled(String, String, Result<(), String>),

@@ -424,8 +424,12 @@ pub fn open(target: &str) -> bool {
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    run_in(target, args, &dir, admin)
+}
+/// The same in a folder that somebody has chosen.
+pub fn run_in(target: &str, args: &str, dir: &str, admin: bool) -> bool {
     // What we start gets our rights. Those of an administrator are only for what was asked to have them.
-    if let Some(done) = (!admin).then(lower).flatten().and_then(|shell| through(shell, target, args, &dir)) {
+    if let Some(done) = (!admin).then(lower).flatten().and_then(|shell| through(shell, target, args, dir)) {
         return done;
     }
     unsafe {
@@ -803,6 +807,43 @@ fn own_sid() -> Option<String> {
     }
 }
 
+/// Different after every time somebody has signed in to Windows, and so after every start. Locking and sleeping do not change it.
+/// How long Windows has been running would not do: with its fast start that goes on counting while the computer is off.
+pub fn sign_in() -> String {
+    use windows::Win32::System::RemoteDesktop::*;
+    unsafe {
+        let (mut p, mut n) = (PWSTR::null(), 0);
+        let mut when = 0;
+        if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfo, &mut p, &mut n).is_ok() && !p.is_null() {
+            if n as usize >= size_of::<WTSINFOW>() {
+                let info = std::ptr::read_unaligned(p.0 as *const WTSINFOW);
+                when = info.LogonTime;
+            }
+            WTSFreeMemory(p.0 as _);
+        }
+        let mut id = 0;
+        let _ = ProcessIdToSessionId(GetCurrentProcessId(), &mut id);
+        // The numbers begin again after a start, the time does not.
+        if when != 0 {
+            return format!("{id}-{when}");
+        }
+        format!("{id}-{}", signed_in_as().unwrap_or_default())
+    }
+}
+/// The number Windows gives to one sign-in, for the case that it does not tell the time.
+fn signed_in_as() -> Option<String> {
+    use windows::Win32::Security::*;
+    unsafe {
+        let mut t = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t).ok()?;
+        let mut s = TOKEN_STATISTICS::default();
+        let r = GetTokenInformation(t, TokenStatistics, Some(&mut s as *mut _ as _), size_of::<TOKEN_STATISTICS>() as u32, &mut 0);
+        let _ = CloseHandle(t);
+        r.ok()?;
+        Some(format!("{:x}{:08x}", s.AuthenticationId.HighPart, s.AuthenticationId.LowPart))
+    }
+}
+
 pub mod session {
     //! Lock, sleep, hibernate, sign out, restart, shut down.
     use windows::core::*;
@@ -991,6 +1032,13 @@ mod tests {
     fn the_number_of_the_account_is_the_one_in_the_registry() {
         let sid = super::own_sid().unwrap();
         assert!(!super::reg_keys(super::HKEY_USERS, &sid).is_empty());
+    }
+    #[test]
+    fn a_sign_in_to_windows_is_told_apart_and_stays_the_same() {
+        let now = super::sign_in();
+        assert!(now.contains('-') && !now.ends_with('-'), "{now}");
+        assert_eq!(now, super::sign_in());
+        assert!(super::signed_in_as().is_some());
     }
     #[test]
     fn knows_the_language_of_windows() {

@@ -1,4 +1,4 @@
-//! Keeping where the windows are, and putting them back. Nothing is closed or started, and what Windows does not let us
+//! Keeping where the windows are, and putting them back. Nothing is closed or started here, and what Windows does not let us
 //! move stays where it is.
 use crate::app::App;
 use crate::jobs::Msg;
@@ -94,7 +94,7 @@ fn put_back(wanted: &[Target], open: &[(isize, String, u32)]) -> Outcome {
 
 impl App {
     /// The windows on this desktop that have a place on the bar, from the front to the back.
-    fn on_this_desktop(&self) -> Vec<(isize, String, u32)> {
+    pub fn on_this_desktop(&self) -> Vec<(isize, String, u32)> {
         let st = &self.st;
         let seen = st.wins.iter().filter(|w| !wins::elsewhere(w.hwnd));
         seen.filter_map(|w| Some((w.hwnd, st.owner.get(&w.hwnd).filter(|id| !st.cfg.bar.hidden_apps.contains(id))?.clone(), w.pid))).collect()
@@ -109,6 +109,9 @@ impl App {
             if !self.st.workspaces.rename(&from, &name) {
                 return self.say(&name, tr("There is one with this name already"));
             }
+            if let Some(w) = self.st.workspaces.get(&name).and_then(|w| self.st.runs.iter_mut().find(|l| l.workspace.id == w.id)) {
+                w.workspace.name.clone_from(&name);
+            }
             self.workspaces_changed();
         } else if self.st.workspaces.get(&name).is_some() {
             let at = self.keyboard();
@@ -117,18 +120,22 @@ impl App {
             self.keep_windows(&name);
         }
     }
+    /// Where a window is now. One that fills the whole screen has no place.
+    pub fn place_of(&self, h: isize, app: &str) -> Option<Place> {
+        let s = wins::stand(h).filter(|s| !s.full)?;
+        let (room, screen) = (room(s.monitor)?, self.st.displays.iter().find(|d| d.monitor == s.monitor)?);
+        Some(Place { app: app.into(), screen: screen.key.clone(), at: workspaces::share(s.seen, room), maximized: s.maximized && !s.minimized, minimized: s.minimized })
+    }
     pub fn keep_windows(&mut self, name: &str) {
         let raised = wins::elevated(std::process::id());
-        let mut windows = vec![];
-        for (h, app, pid) in self.on_this_desktop() {
-            let Some(s) = wins::stand(h).filter(|s| !s.full && (raised || !wins::elevated(pid))) else { continue };
-            let (Some(room), Some(screen)) = (room(s.monitor), self.st.displays.iter().find(|d| d.monitor == s.monitor)) else { continue };
-            windows.push(Place { app, screen: screen.key.clone(), at: workspaces::share(s.seen, room), maximized: s.maximized && !s.minimized, minimized: s.minimized });
-        }
+        let all = self.on_this_desktop().into_iter().filter(|w| raised || !wins::elevated(w.2));
+        let windows: Vec<Place> = all.filter_map(|(h, app, _)| self.place_of(h, &app)).collect();
         if windows.is_empty() {
             return self.say(tr("Workspaces"), tr("No windows"));
         }
-        if !self.st.workspaces.keep(Workspace { name: name.into(), windows }) {
+        // What it starts stays with it.
+        let was = self.st.workspaces.get(name).cloned().unwrap_or_default();
+        if !self.st.workspaces.keep(Workspace { name: name.into(), windows, ..was }) {
             return self.say(tr("Workspaces"), tr("There is no room for another one"));
         }
         self.workspaces_changed();
@@ -142,10 +149,16 @@ impl App {
         self.dirty |= topic::EDIT | topic::VIEW;
     }
     pub fn forget_workspace(&mut self, name: &str) {
+        let id = self.st.workspaces.get(name).map_or(0, |w| w.id);
+        // Nobody could stop it any more.
+        if self.st.live(id).is_some_and(|l| l.alive()) {
+            return self.say(name, tr("Stop it first"));
+        }
+        self.forget_run(id);
         self.st.workspaces.remove(name);
         self.workspaces_changed();
     }
-    fn workspaces_changed(&mut self) {
+    pub fn workspaces_changed(&mut self) {
         self.st.renames = None;
         self.st.drafts.insert(Field::Workspace, TextBox::default());
         self.unsaved.workspaces = true;
@@ -154,6 +167,9 @@ impl App {
     }
     pub fn put_windows_back(&mut self, name: String) {
         self.close(true);
+        self.arrange_windows(name);
+    }
+    pub fn arrange_windows(&mut self, name: String) {
         if self.run.hands_off || std::mem::replace(&mut self.putting_back, true) {
             return;
         }

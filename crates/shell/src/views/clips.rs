@@ -1,6 +1,7 @@
 //! What was copied: the list under Win+V with a closer look at what is selected, and the card of a
 //! screenshot that was just taken.
 use super::home::ago;
+use crate::chat::Do;
 use crate::icons::BIG;
 use crate::state::*;
 use crate::ui::*;
@@ -295,6 +296,7 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         StashKind::Image(p) => {
             more.extend((st.reads == Some(true)).then(|| (g::TEXT, tr("Copy the text in it"), Act::Words(p.clone()))));
             more.push((g::QR, tr("Read the QR code"), Act::Qr(p.clone())));
+            more.extend(st.assistant.ready.then(|| (g::CHAT, tr("Send to chat"), Act::Chat(Do::Take(p.clone())))));
             more.extend([(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), (g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]);
         }
         StashKind::Files(f) => more.extend(f.first().map(|f| (g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())))),
@@ -432,7 +434,9 @@ fn shot_item(st: &State) -> Option<&StashItem> {
 }
 pub fn shot_size(st: &State) -> (f32, f32) {
     let shape = shot_item(st).and_then(|i| i.picture).map_or(0.6, |p| p.h as f32 / p.w.max(1) as f32);
-    (SHOT_W, SHOT_PAD + ((SHOT_W - 2.0 * SHOT_PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT + SHOT_PAD)
+    // One button more needs its room.
+    let w = SHOT_W + if st.assistant.ready { 36.0 } else { 0.0 };
+    (w, SHOT_PAD + ((SHOT_W - 2.0 * SHOT_PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT + SHOT_PAD)
 }
 /// The screenshot preview, ready to drag away, draw on, keep or delete.
 pub fn shot(ui: &mut Ui) {
@@ -465,6 +469,7 @@ pub fn shot(ui: &mut Ui) {
     .into_iter()
     .chain(read)
     .chain([(g::QR, tr("Read the QR code"), Act::Qr(p.into()))])
+    .chain(st.assistant.ready.then(|| (g::CHAT, tr("Send to chat"), Act::Chat(Do::Take(p.into())))))
     {
         ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
     }

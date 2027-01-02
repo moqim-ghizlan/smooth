@@ -4,6 +4,7 @@ use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::ai::{base, Service};
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
@@ -21,7 +22,7 @@ const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
 
-fn page(p: Page) -> (char, &'static str) {
+pub fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
@@ -34,6 +35,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
+        Page::Assistant => (g::KEY, tr("Assistant")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
@@ -245,6 +247,27 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    fn two_buttons(&mut self, title: &str, sub: &str, a: (&str, Act), b: (&str, Act)) {
+        let [wa, wb] = [a.0, b.0].map(|t| self.ui.p.measure(t, 13.0, 600) + 32.0);
+        let Some(q) = self.row(title, sub, wa + wb + 8.0) else { return };
+        for ((label, act), x, w) in [(a, q.right() - wb - 8.0 - wa, wa), (b, q.right() - wb, wb)] {
+            self.ui.button(rect(x, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail = title.into();
+        }
+    }
+    /// The field for the key of the AI, which shows dots until somebody wants to see it.
+    fn key(&mut self, title: &str, sub: &str) {
+        let most = (self.a.w - 2.0 * ROW_PAD) * 0.5;
+        let Some(q) = self.row(title, sub, most) else { return };
+        let mut r = rect(q.right() - most, q.cy() - 17.0, most, 34.0);
+        let (st, save) = (self.ui.st, tr("Save"));
+        let w = self.ui.p.measure(save, 13.0, 600) + 32.0;
+        self.ui.button(r.cut_right(w), None, save, Kind::Primary, Act::Submit(Field::AiKey)).detail = title.into();
+        r.cut_right(4.0);
+        let show = st.assistant.show;
+        self.ui.icon_button(r.cut_right(34.0), if show { g::HIDE } else { g::SEE }, tr("Show the key"), Act::ShowKey).role = Role::Toggle(show);
+        r.cut_right(4.0);
+        self.ui.field(r, Field::AiKey, title, None, 13.0);
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -325,6 +348,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
+        Island::Chat => tr("Chat"),
+        Island::Workspaces => tr("Workspaces"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
@@ -344,6 +369,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "general.second_calendar",
             "general.replace_taskbar",
             "games.step_aside",
+            "general.close_outside",
             "tools.task_manager",
             "tools.file_manager",
             "tools.settings",
@@ -487,6 +513,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
+        Page::Assistant => &["assistant.service", "assistant.address", "assistant.model", "assistant.workspaces", "assistant.commands", "chat.new_after", "chat.keep"],
         Page::Feeds => &["weather.units", "weather.air"],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.not_from", "feeds.forget_days", "feeds.remember"],
         Page::About => &["general.updates"],
@@ -523,6 +550,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Alerts => alerts(l),
         Page::Keys => keys(l),
         Page::Ai => ai(l),
+        Page::Assistant => assistant(l),
         Page::Feeds => feeds(l),
         Page::Privacy => privacy(l),
         Page::About => about(l),
@@ -555,6 +583,7 @@ fn general(l: &mut List) {
     l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
     l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
     l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+    l.toggle(tr("Close when you click elsewhere"), tr("Otherwise the chat, the workspaces and the settings stay until you close them"), cfg.general.close_outside, |c| c.general.close_outside ^= true);
     stand_ins(l);
 }
 
@@ -770,7 +799,12 @@ fn islands(l: &mut List) {
             return;
         }
         l.section(tr("On the bar of this screen"));
-        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
+        let there = |i: &Island| match i {
+            Island::Pill => false,
+            Island::Tray => cfg.bar.has_tray(),
+            _ => true,
+        };
+        for i in cfg.bar.islands().filter(there) {
             let (on, key) = (cfg.bar.is_on(i, &key) && !cfg.hides(i), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
                 c.show_again(i);
@@ -1366,6 +1400,129 @@ fn ai(l: &mut List) {
     l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
 }
 
+/// What is sent and to whom.
+fn key_stays() -> &'static str {
+    tr("The key stays on this computer, encrypted for your Windows account, and is sent only to the service you chose. What you ask goes to that service, which may charge you for it.")
+}
+fn assistant(l: &mut List) {
+    let st = l.ui.st;
+    let (cfg, now) = (&st.cfg.assistant, &st.assistant);
+    l.section(tr("Service"));
+    let name = |s| match s {
+        Service::OpenAi => "OpenAI",
+        Service::Gemini => "Google Gemini",
+        Service::Claude => "Claude",
+        Service::Other => tr("Another service"),
+    };
+    // A key that nobody sees any more would be a bad surprise, so it goes with its service.
+    let kept = now.tail.is_some() || now.again;
+    let choose = |s| if kept && s != cfg.service { Act::Open(What::Menu(Menu::ForgetKey(Some(s)))) } else { Act::AiService(s) };
+    let about = if cfg.service == Service::Other { tr("One that speaks like OpenAI, such as Ollama") } else { "" };
+    l.choose(tr("Service"), about, &Service::ALL.map(|s| (name(s).to_string(), s == cfg.service, choose(s))));
+    if cfg.service == Service::Other {
+        // Where it really goes, as it may be written in many ways.
+        let to = base(cfg.service, &cfg.address);
+        l.warn = to.is_err() && !cfg.address.is_empty();
+        l.field(tr("Address"), to.as_deref().unwrap_or(tr("Only https:// addresses work, or one on this computer")), Field::AiAddress, "http://localhost:11434");
+    }
+    let dots = format!("••••{}", now.tail.as_deref().unwrap_or(""));
+    if now.tail.is_some() && !now.again && !now.replacing {
+        l.two_buttons(
+            tr("API key"),
+            &if now.kept { dots } else { format!("{dots} · {}", tr("Stays only until Smooth ends")) },
+            (tr("Replace"), Act::ReplaceKey),
+            (tr("Forget"), Act::Open(What::Menu(Menu::ForgetKey(None)))),
+        );
+    } else {
+        l.warn = now.wrong;
+        let sub = if now.wrong {
+            tr("This does not look like a key. Copy it again")
+        } else if now.again {
+            tr("Paste your key again")
+        } else if cfg.service == Service::Other {
+            tr("Only needed if the service asks for one")
+        } else {
+            ""
+        };
+        l.key(tr("API key"), sub);
+        // One that does not belong to this address, or that Windows cannot open any more.
+        if now.again {
+            l.button(&dots, "", tr("Forget"), Act::Open(What::Menu(Menu::ForgetKey(None))));
+        }
+    }
+    if now.ready {
+        let (said, wrong) = match &now.tried {
+            _ if now.trying => (tr("Connecting…"), None),
+            None => (tr("Asks only for the list of models"), None),
+            Some(Ok(())) => (tr("The service answers"), None),
+            Some(Err(e)) => (e.fault.text(), Some(e.said.as_str())),
+        };
+        l.warn = wrong.is_some();
+        l.button(tr("Test"), said, if now.trying { tr("Cancel") } else { tr("Test") }, Act::TryKey);
+        if let Some(said) = wrong.filter(|s| !s.is_empty()) {
+            l.note(said);
+        }
+    }
+    l.section(tr("Model"));
+    if !now.models.is_empty() {
+        let label = now.models.iter().find(|m| m.id == cfg.model).map_or(tr("Choose"), |m| &m.name);
+        let widest = now.models.iter().map(|m| l.ui.p.measure(&m.name, 13.0, 600)).fold(0.0, f32::max);
+        l.select(tr("Model"), "", label, widest, Menu::Model);
+    }
+    // The list is not always there, and not every model is on it.
+    l.field(tr("Model"), "", Field::AiModel, "");
+    chats(l);
+    l.note(key_stays());
+}
+
+fn chats(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.section(tr("Chat"));
+    l.button(tr("Chat"), "", tr("Open"), Act::Open(crate::chat::PANEL));
+    let there = cfg.bar.zone(Island::Chat).is_some() && !cfg.hides(Island::Chat);
+    let show = move |c: &mut Config| {
+        c.show_again(Island::Chat);
+        c.bar.put(Island::Chat, (!there).then_some(Zone::Right));
+    };
+    l.switch(tr("Show this island"), "", there, Act::Set(Rc::new(show)));
+    let after = [15, 30, 60].map(|m| smooth_core::i18n::span(i64::from(m) * 60));
+    l.pick(
+        tr("New conversation after"),
+        tr("Counted from when the chat was closed"),
+        picks!(cfg.chat.new_after, chat.new_after; after[0].as_str() => 15, after[1].as_str() => 30, after[2].as_str() => 60, tr("Never") => 0),
+    );
+    if st.assistant.ready {
+        may(l);
+    }
+    // Where Windows cannot encrypt, nothing is written down, whatever is chosen.
+    let passing = st.assistant.tail.is_some() && !st.assistant.kept || st.chat.passing && cfg.chat.keep != KeepChats::Not;
+    l.pick(
+        tr("Keep conversations"),
+        if passing { tr("Stays only until Smooth ends") } else { "" },
+        picks!(cfg.chat.keep, chat.keep; tr("Always") => KeepChats::Always, tr("1 month") => KeepChats::Month, tr("Until Smooth ends") => KeepChats::Not),
+    );
+    // They outlive the key, and nobody should need one to be rid of them.
+    if st.assistant.ready || st.chat.any() {
+        l.button(tr("Conversations"), "", tr("Clear everything"), Act::Open(What::Menu(Menu::ForgetChats)));
+    }
+}
+/// What an AI may do besides answering.
+fn may(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.toggle(tr("The AI may manage my workspaces"), tr("It sees their names, folders and commands. Creating, changing and deleting always need your click"), cfg.assistant.workspaces, |c| {
+        c.assistant.workspaces ^= true
+    });
+    let raised = cfg.assistant.commands && !st.offers().commands;
+    let about = if raised {
+        tr("Not while Smooth runs as administrator")
+    } else {
+        tr("Each one waits for your click. What it writes is sent to the service, and Smooth cannot tell whether a command is harmless")
+    };
+    l.toggle(tr("The AI may propose commands"), about, cfg.assistant.commands, |c| c.assistant.commands ^= true);
+}
+
 fn feeds(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -1425,6 +1582,9 @@ fn privacy(l: &mut List) {
     l.section(tr("What goes online"));
     l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
     l.note(tr("Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once."));
+    if st.assistant.ready {
+        l.note(key_stays());
+    }
     l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
     l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars and your limits for apps are in it too"), tr("Save…"), Act::KeepSettings);
     l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Load…"), Act::LoadSettings);
@@ -1508,6 +1668,7 @@ mod tests {
         let stays = [
             "general.name",
             "general.welcomed",
+            "general.panels",
             "games.exes",
             "bar.pins",
             "bar.start_pins",
@@ -1531,6 +1692,7 @@ mod tests {
             "ai.sources",
             "ai.accounts",
             "screen_time.limits",
+            "chat.large",
             "modes.active",
             "modes.list",
         ];

@@ -11,7 +11,7 @@ use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::color::Color;
-use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
+use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, Stood, SwitcherAt, TrayDrop};
 use smooth_core::layout::Seat;
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -65,13 +65,40 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 }
 /// Whether a panel that could grow out of an island opens beside the bar instead. Start can do so on its own.
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    panel_owner(w).is_some() && (st.cfg.bar.floats() || stood(st, w).is_some() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+}
+
+/// What can be moved and made larger like a window, and has a cross to close it: the name of its kind.
+pub fn stands(w: &What) -> Option<&'static str> {
+    Some(match w {
+        What::Settings(_) => "settings",
+        What::Edit => "edit",
+        What::Clone => "clone",
+        What::Workspaces => "workspaces",
+        What::Run(_) => "run",
+        What::Review => "review",
+        What::Widget(Island::Chat) => "chat",
+        _ => return None,
+    })
+}
+/// Where somebody has put it, if anybody has.
+pub fn stood(st: &State, w: &What) -> Option<Stood> {
+    st.cfg.general.panels.get(stands(w)?).copied()
+}
+/// Smaller than that there would be no room for what is in it.
+pub fn least(w: &What) -> (f32, f32) {
+    match w {
+        What::Settings(_) => (680.0, 440.0),
+        What::Edit | What::Clone => (420.0, 400.0),
+        What::Widget(Island::Chat) => (340.0, 360.0),
+        _ => (380.0, 280.0),
+    }
 }
 
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Workspaces => Some(Island::Pill),
+        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Run(_) | What::Review => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -95,8 +122,10 @@ pub fn arrange(st: &State, sh: &Shared, ctx: &mut Ctx, open: Option<&Panel>, gro
 /// Where something goes that is open. `apps`: their island, if its icons get larger under the pointer.
 pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>) -> Rect {
     let s = views::size(st, sh, ctx, &p.what);
+    if let Some(at) = stood(st, &p.what) {
+        return smooth_core::layout::put(at.at, s, layout::all_room(ctx));
+    }
     match &p.what {
-        What::Settings(_) => layout::aside(ctx, s, st.settings_at).0,
         What::Switcher if st.cfg.switcher.place == SwitcherAt::Bar => {
             let (edge, screen) = (st.cfg.bar.edge, (ctx.w, ctx.h));
             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
@@ -119,16 +148,16 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
 fn centred(st: &State, w: &What) -> bool {
     *w == What::Start && st.cfg.search.start_at == StartAt::Middle
 }
-/// A centred Start keeps its top edge fixed while its height changes.
+/// A centred Start keeps its top edge fixed while its height changes, and so does what somebody has moved.
 fn popover_anchor(st: &State, w: &What, grow: (f32, f32)) -> (f32, f32) {
-    if centred(st, w) {
+    if centred(st, w) || stood(st, w).is_some() {
         (0.5, 0.0)
     } else {
         grow
     }
 }
 pub fn in_the_middle(w: &What) -> bool {
-    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
+    matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher | What::Edit | What::Clone)
 }
 
 /// Room around the bar for its shadow, for magnified apps and for the light where the pointer calls it.
@@ -826,7 +855,7 @@ impl Overlay {
                     }
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
-                        _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
+                        w if anchor == (0.5, 0.5) || stood(st, w).is_some() => (r.cx(), r.cy()),
                         What::Switcher => foot(r),
                         _ => edge.turn((edge.turn(p.from.center_point()).0, edge.turn(foot(r)).1)),
                     };
@@ -857,17 +886,16 @@ impl Overlay {
         failed
     }
 
-    /// Take the settings along with the pointer, without a spring. Returns how far from the middle they are now.
-    pub fn move_settings(&mut self, st: &State, motion: Motion, by: (f32, f32)) -> (f32, f32) {
-        let Some(s) = self.sheet.as_mut().filter(|s| matches!(s.what, What::Settings(_))) else { return by };
-        let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
+    /// Take a panel along with the pointer, without a spring. `false` while it is still part of an island.
+    pub fn bring(&mut self, st: &State, motion: Motion, p: &Panel) -> bool {
+        let r = place_of(st, &self.gfx.shared, self.ctx, p, None);
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let Some(s) = [&mut self.pop, &mut self.sheet].into_iter().flatten().find(|s| s.what == p.what) else { return false };
         if r != s.rect {
-            let what = s.what.clone();
-            let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-            let _ = s.update(&cx, &what, r, 0, None);
+            let _ = s.update(&cx, &p.what, r, 0, None);
             self.mask(st);
         }
-        by
+        true
     }
 
     /// The corner of this screen that a notification shows in now, if it has a card.
@@ -1635,12 +1663,28 @@ mod tests {
         assert_eq!(plan_thumbs(&[], false, Some(t0 + delay), &a, t0, delay), ThumbPlan::Clear);
     }
     #[test]
+    fn a_panel_that_was_moved_is_where_it_was_put() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let (sh, ctx, chat) = (Gfx::fonts().unwrap(), Ctx { apps: 0, monitor: 0, w: 1600.0, h: 900.0 }, What::Widget(Island::Chat));
+        let p = Panel { what: chat.clone(), monitor: 0, from: rect(700.0, 850.0, 50.0, 40.0) };
+        let own = views::size(&st, &sh, ctx, &chat);
+        assert_eq!(grows_from(&st, &chat), Some(Island::Chat));
+        st.cfg.general.panels.insert("chat".into(), Stood { at: (100.0, 60.0), size: None });
+        assert_eq!(grows_from(&st, &chat), None, "its island is an island again");
+        assert_eq!(place_of(&st, &sh, ctx, &p, None), rect(100.0, 60.0, own.0, own.1));
+        st.cfg.general.panels.insert("chat".into(), Stood { at: (5000.0, 60.0), size: Some((20.0, 700.0)) });
+        let r = place_of(&st, &sh, ctx, &p, None);
+        assert_eq!((r.w, r.h, r.right()), (least(&chat).0, 700.0, 1592.0), "on the screen, and large enough to be used");
+        assert_eq!(grows_from(&st, &What::Widget(Island::Cpu)), Some(Island::Cpu), "the others do not care");
+    }
+    #[test]
     fn floating_panels_leave_their_islands_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update, What::Workspaces] {
+            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update, What::Run(1), What::Review] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             for what in [What::Quick(Quick::Main), What::Weather] {
@@ -1649,6 +1693,7 @@ mod tests {
             for i in [Island::Memory, Island::Cpu, Island::Gpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper] {
                 assert_eq!(grows_from(&st, &What::Widget(i)), (!floating).then_some(i), "{i:?}");
             }
+            assert_eq!(grows_from(&st, &What::Workspaces), (!floating).then_some(Island::Workspaces));
             assert_eq!(grows_from(&st, &What::Widget(Island::Apps)), None);
             assert_eq!(grows_from(&st, &What::Windows("app".into())), None);
         }
