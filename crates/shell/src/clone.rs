@@ -13,6 +13,7 @@ use smooth_core::clone::{build, choose, found, sort, Choice, Found, Item, Known,
 use smooth_core::edit::TextBox;
 use smooth_core::edits::{texts, with, Kind};
 use smooth_core::i18n::tr;
+use smooth_core::search::plain;
 use smooth_core::steps::{Shell, Step, What as Does};
 use smooth_core::workspaces::{Workspace, Workspaces};
 use smooth_platform::{clone as look, util};
@@ -102,9 +103,12 @@ impl State {
         let folder = if Kind::of(&what).is_some_and(Kind::has_folder) { Some(text(Part::StepFolder).trim().to_string()).filter(|f| !f.is_empty()) } else { s.folder.clone() };
         Some(Step { name: text(Part::StepName).trim().into(), what, folder, ..s.clone() })
     }
-    /// The workspace that has the name in the field already. What is ticked comes to what it has.
+    /// The workspace that has the name in the field already, also if only capitals or accents differ and no other one is meant. What is
+    /// ticked comes to what it has.
     pub fn clones_into(&self) -> Option<&Workspace> {
-        self.workspaces.get(&Workspaces::named(self.draft(Field::Clone(Part::Name))))
+        let name = Workspaces::named(self.draft(Field::Clone(Part::Name)));
+        let mut like = self.workspaces.iter().filter(|w| plain(&w.name) == plain(&name));
+        self.workspaces.get(&name).or_else(|| like.next().filter(|_| like.next().is_none()))
     }
 }
 
@@ -302,6 +306,8 @@ impl App {
         let read = self.clone_scrolled();
         let was = self.st.clones_into().cloned().unwrap_or_default();
         let Some(c) = &self.st.cloning else { return };
+        // It keeps the name it has, as it was written.
+        let name = if was.id != 0 { was.name.clone() } else { name };
         let mut w = build(&c.items, &name, &was);
         if w.steps.len() > Workspaces::STEPS {
             return self.say(&name, tr("That is too much for one workspace. Take away some of the ticks"));
