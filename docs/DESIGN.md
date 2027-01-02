@@ -693,6 +693,19 @@ A running program cannot be overwritten, but it can be renamed. So:
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
+## Asking an AI
+
+`core/ai` knows how each service wants a question written down and what its answer means, without sending anything. `shell/ai.rs` is the only
+place that holds the key and the only one that sends: `App::ask_ai` gives a number, the answer comes as `Msg::Ai` with that number, and
+`App::stop_ai` ends it. What comes for a number that no longer counts is dropped.
+
+- The key is bound to the service and the address it was given for (`Access::fits`). Whoever changes the address in `config.toml` gets no key.
+- It is sealed or not written at all (`vault::seal_or_fail`). `State` has only its last four characters, and its type prints as `***`.
+- It goes into a header, never into an address. No redirection is followed, and only this computer is reached without encryption.
+- Nothing is sent before somebody asks, and nothing is tried again by itself: every try can cost money.
+- `web::send` works with the asynchronous side of WinHTTP, because a handle must not be closed while another thread is in a call with it.
+  The thread that sends waits for a bell that `Stop` can ring too, and closes its handles itself.
+
 ## Files
 
 In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
@@ -703,6 +716,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data; `stash.json` is sealed |
 | `workspaces.json` | where windows were: the app, the screen and the place, never a title |
 | `later.json` | notifications that were put off, sealed; where that is impossible, as in a folder of one's own, they are in memory only. It goes with the program |
+| `ai-key` | the key for an AI, sealed together with the service and the address it was given for; where that is impossible, as in a folder of one's own, it is in memory only. It goes with the program |
 | `habits.json` | what was chosen in the search for which letters: the last 400, only apps, tools and pages of the settings |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
@@ -726,6 +740,6 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Left out on purpose
 
-- An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
+- A key of our own for an AI, or a server of ours in between: anybody could take the key out of the program, and nobody needs to trust us with what they ask.
 - Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them, so the island uses the shortcuts of Windows.

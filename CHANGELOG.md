@@ -13,6 +13,12 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### Assistant
+
+- Give Smooth a key of your own for OpenAI, Google Gemini or Claude, or the address of a service that speaks like OpenAI, such as Ollama on your computer.
+  It is under *Settings → Assistant*, where you can also test it and choose a model. The key is encrypted for your Windows account and goes only to the
+  service you gave it for. There is nothing to ask yet: this is the ground for what comes next. Without a key nothing changes.
+
 ### QR codes
 
 - Read the QR code in a picture or a screenshot, without your phone: from the card of a screenshot, or from the menu of a picture under Win+V. What it

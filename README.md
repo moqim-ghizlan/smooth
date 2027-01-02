@@ -239,6 +239,7 @@ else talks to the network only once you switch it on:
 | Calendars | the `.ics` addresses you add |
 | Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
 | AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
+| Assistant | your key, when you press *Test*, to the service you gave it for: OpenAI, Google, Anthropic or an address of your own. It answers with its list of models |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. A notification that you put off is kept until it has come back, encrypted for your Windows account, and one with a login
@@ -247,8 +248,10 @@ you drag out or open is an ordinary file from then on. The list can be switched 
 leaves out what password managers mark as private, and text that looks like an access key. What
 Illustrator copies is not looked at, because it would be disturbed; `not_from` under `[feeds]` in `config.toml` can name other programs. AI plan limits come from files T3 Code, the Claude app, Codex and, if you
 switch it on, Orca keep on your computer and from the status line of Claude Code, which you can connect and disconnect in the settings. If you allow it there, Smooth
-also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in; Smooth never signs in anywhere,
-and never reads the keys of another program. The pictures of people in notifications come from the list of notifications Windows keeps, which
+also starts Claude Code and Codex now and then, hidden, to ask them how much is left. They use their own sign-in. Smooth signs in nowhere
+by itself, and never reads the keys of another program, nor those in environment variables. The only key it uses is the one you may give it yourself under
+*Settings → Assistant*: it is encrypted for your Windows account in a file of its own, `ai-key`, never in `config.toml` or in settings you save to a file,
+and goes only to the service and address you gave it for. Where it cannot be encrypted, as in a folder set with `SMOOTH_HOME`, it is forgotten when Smooth ends. The pictures of people in notifications come from the list of notifications Windows keeps, which
 is only read while the home panel, the pill or login codes need it.
 
 A program in the place of the taskbar sees more than most. None of this leaves your computer:
