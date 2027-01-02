@@ -307,6 +307,10 @@ impl ScreenTime {
         let oldest = day.add(-60).key();
         self.days.retain(|k, _| *k >= oldest);
     }
+    /// The time of one app.
+    pub fn of(&self, day: Date, app: &str) -> i64 {
+        self.days.get(&day.key()).and_then(|d| d.get(app)).copied().unwrap_or(0)
+    }
     pub fn total(&self, day: Date) -> i64 {
         self.days.get(&day.key()).map_or(0, |d| d.values().sum())
     }
@@ -323,6 +327,32 @@ impl ScreenTime {
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v.truncate(n);
         v
+    }
+}
+
+/// Whether that many minutes a day were up just now. As the time of a day only grows, and is kept, this is so once.
+pub fn passed(before: i64, after: i64, minutes: u32) -> bool {
+    let limit = i64::from(minutes) * 60;
+    limit > 0 && before < limit && after >= limit
+}
+/// Apps whose time was up when nobody could be told.
+#[derive(Debug, Default)]
+pub struct Over(Vec<(Date, String, u32)>);
+impl Over {
+    pub fn add(&mut self, day: Date, app: &str, minutes: u32) {
+        // After a long silence the last two are enough; all of them are in the panel.
+        const MOST: usize = 2;
+        self.0.retain(|o| o.1 != app);
+        self.0.push((day, app.into(), minutes));
+        self.0.drain(..self.0.len().saturating_sub(MOST));
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// The next one to tell about. What is of another day or has another limit by now is no news.
+    pub fn next(&mut self, today: Date, limits: &BTreeMap<String, u32>) -> Option<(String, u32)> {
+        self.0.retain(|(day, app, m)| *day == today && limits.get(app) == Some(m));
+        (!self.0.is_empty()).then(|| self.0.remove(0)).map(|(_, app, m)| (app, m))
     }
 }
 
@@ -389,6 +419,40 @@ mod tests {
         assert_eq!(KeptTimer { paused: true, ..t }.now(5000), Some(90_000));
         assert_eq!(KeptTimer::default().now(0), None);
         assert_eq!(KeptTimer { total: 0, ..t }.now(1002), Some(92_000), "a stopwatch has gone on");
+    }
+    #[test]
+    fn a_limit_is_passed_once() {
+        for (before, after, minutes, is) in
+            [(3540, 3599, 60, false), (3540, 3600, 60, true), (3599, 3899, 60, true), (3600, 3660, 60, false), (4800, 4860, 60, false), (0, 60, 1, true), (0, 300, 0, false), (7140, 7200, 120, true)]
+        {
+            assert_eq!(passed(before, after, minutes), is, "{before} {after} {minutes}");
+        }
+        let (day, mut s, mut times) = (Date::new(2027, 1, 2), ScreenTime::default(), 0);
+        for n in 0..600 {
+            let before = s.of(day, "a");
+            s.add(day, "a", 1 + n * 37 % 300);
+            s.add(day, "b", 300);
+            times += passed(before, s.of(day, "a"), 60) as i32;
+        }
+        assert_eq!((times, s.of(day.add(1), "a"), s.of(day, "c")), (1, 0, 0));
+    }
+    #[test]
+    fn what_was_passed_in_silence_is_told_while_it_is_news() {
+        let day = Date::new(2027, 1, 2);
+        let limits = |all: &[(&str, u32)]| all.iter().map(|(a, m)| (a.to_string(), *m)).collect::<BTreeMap<_, _>>();
+        let all = limits(&[("a", 60), ("b", 30), ("c", 30)]);
+        let over = || {
+            let mut o = Over::default();
+            for (app, m) in &all {
+                o.add(day, app, *m);
+            }
+            o
+        };
+        let mut o = over();
+        assert_eq!([o.next(day, &all), o.next(day, &all), o.next(day, &all)], [Some(("b".into(), 30)), Some(("c".into(), 30)), None]);
+        assert!(over().next(day.add(1), &all).is_none(), "that was yesterday");
+        assert_eq!(over().next(day, &limits(&[("b", 60), ("c", 30)])).unwrap().0, "c");
+        assert!(over().next(day, &limits(&[])).is_none());
     }
     #[test]
     fn forgets_only_what_is_not_the_users() {

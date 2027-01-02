@@ -332,7 +332,26 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub screen_time: ScreenTimeCfg,
     pub tools: Tools,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenTimeCfg {
+    /// Minutes a day after which the pill says so, by the id of the app. Nothing is closed.
+    pub limits: BTreeMap<String, u32>,
+}
+impl ScreenTimeCfg {
+    fn repair(&mut self) {
+        const DAY: u32 = 24 * 60;
+        const MOST: usize = 200;
+        self.limits.retain(|app, minutes| !app.trim().is_empty() && *minutes > 0);
+        self.limits.values_mut().for_each(|m| *m = DAY.min(*m));
+        while self.limits.len() > MOST {
+            self.limits.pop_last();
+        }
+    }
 }
 
 /// Something of Windows another program can stand in for.
@@ -1401,6 +1420,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            screen_time: section(&t, "screen_time"),
             tools: section(&t, "tools"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1455,6 +1475,7 @@ impl Config {
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
+        self.screen_time.repair();
     }
     /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
     /// must not throw away what is in use.
@@ -1529,6 +1550,15 @@ mod tests {
     fn timers_of_ones_own_stay_sensible() {
         let c = Config::parse("[home]\nbreak_minutes = 999\ntimers = [0, 45]\n");
         assert_eq!((c.home.break_minutes, c.home.timers, c.home.focus_minutes), (60, [1, 45], 25));
+    }
+    #[test]
+    fn a_bad_limit_does_not_take_the_others_along() {
+        let c = Config::parse("[screen_time.limits]\nDiscord = 60\na = -1\nb = \"a lot\"\nc = 0\nd = 99999\n\"\" = 5\n'C:\\Jeux\\Été 2.exe' = 45\n[home]\nbreak_minutes = 7");
+        let limits: Vec<_> = c.screen_time.limits.iter().map(|(a, m)| (a.as_str(), *m)).collect();
+        assert_eq!(limits, [(r"C:\Jeux\Été 2.exe", 45), ("Discord", 60), ("d", 1440)]);
+        assert_eq!(c.home.break_minutes, 7);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        assert!(Config::default().screen_time.limits.is_empty());
     }
     #[test]
     fn tiles_from_another_version_do_not_take_the_others_along() {
