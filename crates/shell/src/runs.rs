@@ -5,6 +5,7 @@ use crate::jobs::{Link, Msg};
 use crate::state::*;
 use crate::views::topic;
 use smooth_core::i18n::{pair, tr};
+use smooth_core::ours::{Found as Which, Sign};
 use smooth_core::runs::{last_lines, Live, News, Program, State as Stands, Todo, Why, Window, Wish};
 use smooth_core::steps::{address, file_of, line, new_window, stem, Problem, What as Does, LONGEST};
 use smooth_core::workspaces::{Workspace, Workspaces};
@@ -17,8 +18,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const RUNNING: &str = "running.json";
-/// How long a window may take to come. After that it is not known which one is ours.
-const COMES: Duration = Duration::from_secs(15);
 /// A second window in this time, and nobody can say which of them is ours.
 const ALONE: Duration = Duration::from_millis(700);
 /// So many lines of what a program writes are shown.
@@ -39,7 +38,10 @@ pub struct Going {
 struct Awaited {
     at: (u64, u32, u32),
     app: Target,
+    sign: Sign,
     known: HashSet<isize>,
+    /// The titles of those it had.
+    before: Vec<String>,
     until: Instant,
     seen: Option<Instant>,
 }
@@ -329,13 +331,13 @@ impl App {
                 std::thread::sleep(Duration::from_secs(secs.min(LONGEST).into()));
                 link.send(Msg::Run(at, News::Ready));
             }),
-            Does::App { target, args } => self.start_app(at, &target, line(&args), folder),
+            Does::App { target, args } => self.start_app(at, &target, &args, folder),
             Does::Pages { browser, urls } => {
                 let urls: Vec<String> = urls.iter().filter_map(|u| address(u)).collect();
                 match browser {
                     Some(b) => {
                         let words = new_window(&file_of(&b), &urls).unwrap_or(urls);
-                        self.start_app(at, &b, line(&words), String::new());
+                        self.start_app(at, &b, &words, String::new());
                     }
                     // Wherever that opens them, it is not for us to close.
                     None => {
@@ -350,13 +352,18 @@ impl App {
             Does::Other(_) => link.send(Msg::Run(at, News::Failed(Why::NotStarted(String::new())))),
         }
     }
-    fn start_app(&mut self, at: (u64, u32, u32), target: &str, args: String, folder: String) {
+    fn start_app(&mut self, at: (u64, u32, u32), target: &str, args: &[String], folder: String) {
         let app = aim(&self.st, target);
-        let now = Instant::now();
-        self.going.windows.push(Awaited { at, app: app.clone(), known: self.st.wins.iter().map(|w| w.hwnd).chain(wins::all().into_iter().map(util::id)).collect(), until: now + COMES, seen: None });
-        self.at(Tick::Runs, now + COMES);
+        let sign = Sign::of(if app.stem.is_empty() { target } else { &app.stem }, args, &folder);
+        let until = Instant::now() + Duration::from_secs(sign.wait());
+        let known = self.st.wins.iter().map(|w| w.hwnd).chain(wins::all().into_iter().map(util::id)).collect();
+        // Also those on other virtual desktops, which the bar may not show and then knows nothing of.
+        let had = self.lister.list(true).into_iter().map(|(w, _)| w).filter(|x| app.owns(self.st.owner.get(&x.hwnd).or(Some(&x.aumid)), &x.exe));
+        let before = had.map(|x| x.title).collect();
+        self.going.windows.push(Awaited { at, app: app.clone(), sign, known, before, until, seen: None });
+        self.at(Tick::Runs, until);
         self.expect();
-        let link = self.link.clone();
+        let (link, args) = (self.link.clone(), line(args));
         util::thread("launch", move || {
             if !util::run_in(&app.open, &args, &folder, false) {
                 link.send(Msg::Run(at, News::Failed(Why::NotStarted(String::new()))));
@@ -380,19 +387,31 @@ impl App {
                 continue;
             }
             let new: Vec<&wins::Win> = self.st.wins.iter().filter(|x| !w.known.contains(&x.hwnd) && w.app.owns(self.st.owner.get(&x.hwnd), &x.exe)).collect();
-            if !new.is_empty() {
-                let since = *w.seen.get_or_insert(now);
-                if now >= since + ALONE {
-                    let one = Some(&new).filter(|n| n.len() == 1).and_then(|n| Some(Window { hwnd: n[0].hwnd as i64, of: runs::program(n[0].pid)? }));
-                    news.push((w.at, one.map_or(News::Sent, News::Opened)));
+            // As they are now: nobody tells when one changes.
+            let titles: Vec<String> = new.iter().map(|x| wins::title(x.hwnd)).collect();
+            match w.sign.find(&w.before, &titles.iter().map(String::as_str).collect::<Vec<_>>()) {
+                Which::One(n) => {
+                    let since = *w.seen.get_or_insert(now);
+                    if now >= since + ALONE {
+                        let one = runs::program(new[n].pid).map(|of| Window { hwnd: new[n].hwnd as i64, of });
+                        news.push((w.at, one.map_or(News::Sent, News::Opened)));
+                        continue;
+                    }
+                    self.at(Tick::Runs, since + ALONE);
+                }
+                // If it does not even start, that is still to be heard.
+                Which::Lost if !new.is_empty() => {
+                    news.push((w.at, News::Sent));
                     continue;
                 }
-                self.at(Tick::Runs, since + ALONE);
-            } else if now >= w.until {
-                news.push((w.at, News::Sent));
-                continue;
-            } else {
-                self.at(Tick::Runs, w.until);
+                _ if now >= w.until => {
+                    news.push((w.at, News::Sent));
+                    continue;
+                }
+                _ => {
+                    w.seen = None;
+                    self.at(Tick::Runs, if new.is_empty() { w.until } else { w.until.min(now + ALONE) });
+                }
             }
             self.going.windows.push(w);
         }

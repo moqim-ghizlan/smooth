@@ -343,7 +343,7 @@ pub struct App {
     next_track: Option<media::Track>,
     pub unsaved: Unsaved,
     writer: store::Writer,
-    lister: wins::Lister,
+    pub lister: wins::Lister,
     icon_retries: smooth_core::icons::Retries,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
