@@ -220,6 +220,49 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 What::Workspaces
             }
         }
+        "run" | "run-failed" | "run-output" | "run-stuck" | "review" | "pill-run" | "menu-end-run" => {
+            use smooth_core::runs::{Live, News, Program, Why, Wish};
+            st.workspaces = serde_json::from_str(
+                r#"[{"id":1,"name":"Shop","folder":"C:\\Projects\\shop","steps":[{"do":"app","target":"code","args":["-n","."],"name":"Editor"},{"do":"run","line":"python manage.py runserver","lasts":true},
+                {"do":"run","line":"npm run dev","lasts":true,"name":"Front end","folder":"client"},{"do":"port","port":5173},{"do":"pages","browser":"chrome","urls":["http://localhost:5173","http://localhost:8000"]}]}]"#,
+            )
+            .ok()?;
+            let w = st.workspaces.by_id(1)?.clone();
+            if name == "review" {
+                st.review = Some(Review { problems: vec![(3, smooth_core::steps::Problem::Folder(r"C:\Projects\shop\client".into()))], workspace: w, accepted: false });
+                return Some(vec![What::Review]);
+            }
+            let mut l = Live::begin(w).0;
+            l.heard(1, 1, News::Sent);
+            for step in [2, 3] {
+                l.heard(step, 1, News::Started(Program { pid: step, since: 1 }));
+                l.heard(step, 1, News::Ready);
+            }
+            match name {
+                "run" => {}
+                "run-failed" => drop(l.heard(4, 1, News::Failed(Why::NoAnswer(5173)))),
+                _ => {
+                    l.heard(4, 1, News::Ready);
+                    l.heard(5, 1, News::Sent);
+                }
+            }
+            if matches!(name, "run-stuck" | "menu-end-run") {
+                l.asked(Wish::Stop);
+                l.heard(3, 1, News::Resists);
+            }
+            if name == "run-output" {
+                st.output = Some(Output { id: 1, step: 3, text: "> shop@1.0.0 dev\n> vite\n\n  VITE ready in 412 ms\n\n  Local: http://localhost:5173/".into(), size: 90 });
+            }
+            st.runs = vec![l];
+            match name {
+                "pill-run" => {
+                    quiet(st);
+                    return Some(vec![]);
+                }
+                "menu-end-run" => What::Menu(Menu::EndRun(1)),
+                _ => What::Run(1),
+            }
+        }
         "calendar" => What::Calendar,
         "month" => {
             st.month = true;

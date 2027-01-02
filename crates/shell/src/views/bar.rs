@@ -251,6 +251,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Runs => st.busy_run().map(|l| (pair(&l.workspace.name, super::runs::summary(l)), Act::Toggle(What::Run(l.workspace.id))))?,
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
@@ -1257,6 +1258,10 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         says(f, st, ctx, now, wide);
     }
 }
+/// How it goes with a workspace, in words and as a colour.
+fn run_sign(c: &Palette, l: &smooth_core::runs::Live) -> (String, Color) {
+    (super::runs::summary(l), if l.resists() || l.failed().is_some() { c.warn } else { c.dim })
+}
 /// The shortest line that still shows how much. Below that a ring does.
 const LINE: f32 = 40.0;
 /// What the number behind the line takes.
@@ -1289,6 +1294,19 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 f.gap(20.0);
             }
         },
+        Pill::Runs => {
+            let Some(l) = st.busy_run() else { return };
+            let (said, ink) = run_sign(&c, l);
+            f.gap(11.0);
+            f.add(26.0, |ui, r| ui.p.icon(g::PLAY, r, 15.0, ink));
+            f.gap(10.0);
+            let w = f.sh.measure(&l.workspace.name, 13.0, 600, None).0.max(f.sh.measure(&said, 11.5, 400, None).0).ceil() + 2.0;
+            f.add(w.clamp(60.0, 230.0), |ui, r| {
+                ui.text(&l.workspace.name, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+                ui.text(&said, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, ink);
+            });
+            f.gap(18.0);
+        }
         Pill::Agents => {
             let list = st.busy_agents();
             let Some(a) = list.first() else { return };
@@ -1564,6 +1582,11 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
             }
             _ => f.add(PILL_H, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent)),
         },
+        Pill::Runs => {
+            let Some(l) = st.busy_run() else { return };
+            let ink = run_sign(&c, l).1;
+            f.add(PILL_H, |ui, r| ui.p.icon(g::PLAY, r, 15.0, ink));
+        }
         Pill::Agents => {
             let list = st.busy_agents();
             let waits = list.first().is_some_and(|a| a.phase.waits());

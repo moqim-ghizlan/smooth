@@ -91,6 +91,7 @@ fn brings_nothing(a: &Act) -> bool {
             | Act::KeepWindows(_)
             | Act::RenameWorkspace(_)
             | Act::ForgetWorkspace(_)
+            | Act::Wish(..)
     )
 }
 
@@ -494,6 +495,12 @@ impl App {
             Act::KeepWindows(name) => self.keep_windows(&name),
             Act::RenameWorkspace(name) => self.rename_workspace(name),
             Act::ForgetWorkspace(name) => self.forget_workspace(&name),
+            Act::RunWorkspace(id, again) => self.run_workspace(id, again),
+            Act::Wish(id, w) => self.wish(id, w),
+            Act::Written(id, step) => self.show_output(id, step),
+            Act::LoadWorkspace => self.load_workspace(),
+            Act::AllowWorkspace => self.allow_workspace(),
+            Act::SaveWorkspace(id) => self.save_workspace(id),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
             Act::Unfold(from) => {
                 self.st.unfolded = Some(from).filter(|f| self.st.unfolded.as_ref() != Some(f));

@@ -16,11 +16,14 @@ use smooth_core::later::{self, When};
 use smooth_core::lyrics::{self, Line};
 use smooth_core::quickadd;
 use smooth_core::release::{Release, Version};
+use smooth_core::runs::Live;
 use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
+use smooth_core::steps::Problem;
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::{Aside, Task};
 use smooth_core::usage::Plan;
+use smooth_core::workspaces::Workspace;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::notify::Note;
@@ -50,6 +53,10 @@ pub enum What {
     Update,
     /// Where the windows were, under a name.
     Workspaces,
+    /// One that has started something, by its number.
+    Run(u64),
+    /// What one would start, before somebody has said yes to it.
+    Review,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -129,6 +136,8 @@ pub enum Menu {
     /// One of those that were kept, and the question before another one takes its name.
     Workspace(String),
     ReplaceWorkspace(String),
+    /// The question before what does not stop is ended.
+    EndRun(u64),
     /// What this corner of the screen can do.
     Corner(smooth_core::corners::Corner),
     /// How long an app may be in front before the pill says so.
@@ -372,6 +381,16 @@ pub enum Act {
     KeepWindows(String),
     RenameWorkspace(String),
     ForgetWorkspace(String),
+    /// Start the one with that number, or show it if it runs. With `true` from the beginning.
+    RunWorkspace(u64, bool),
+    /// Stop it, try a step again, and the like.
+    Wish(u64, smooth_core::runs::Wish),
+    /// Show what a step writes, or hide it.
+    Written(u64, u32),
+    /// Read one from a file, say yes to it, and write one into a file.
+    LoadWorkspace,
+    AllowWorkspace,
+    SaveWorkspace(u64),
     Forecast(usize),
     Month,
     EventDelete(usize),
@@ -534,6 +553,8 @@ pub enum To {
     Event(Option<String>),
     /// The time of an app that was in front as long as its limit.
     Limit(String),
+    /// A workspace that runs.
+    Run(u64),
     /// The address in a QR code. Only its button opens it, as it is too easy to click the message without reading it.
     Link(String),
 }
@@ -625,6 +646,8 @@ pub enum Pill {
     Media,
     /// When it starts, and its title.
     Next(i64, String),
+    /// Something a workspace has started is running.
+    Runs,
     Idle,
 }
 
@@ -644,6 +667,23 @@ impl TrayDrag {
         let off = self.pinned && matches!(self.to, TrayDrop::Among(_));
         bar.drop_tray(&self.key, if off { &TrayDrop::Out } else { &self.to });
     }
+}
+
+/// The end of what a program of a workspace has written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Output {
+    pub id: u64,
+    pub step: u32,
+    pub text: String,
+    /// Of the whole file.
+    pub size: u64,
+}
+/// A workspace somebody has to read.
+pub struct Review {
+    pub workspace: Workspace,
+    pub problems: Vec<(u32, Problem)>,
+    /// They have said yes to it before, and only the problems keep it from starting.
+    pub accepted: bool,
 }
 
 pub struct State {
@@ -783,6 +823,11 @@ pub struct State {
     /// Notifications that were put off.
     pub later: later::List,
     pub workspaces: smooth_core::workspaces::Workspaces,
+    /// Those that were started.
+    pub runs: Vec<Live>,
+    /// What one of their steps writes, while it is looked at.
+    pub output: Option<Output>,
+    pub review: Option<Review>,
     /// The one whose name is being changed.
     pub renames: Option<String>,
     pub habits: Habits,
@@ -991,6 +1036,9 @@ impl State {
             screen: Default::default(),
             later: Default::default(),
             workspaces: Default::default(),
+            runs: vec![],
+            output: None,
+            review: None,
             renames: None,
             habits: Default::default(),
             accounts: vec![],
@@ -1458,9 +1506,22 @@ impl State {
             Pill::Agents
         } else if self.music().is_some() && self.gives_way().is_none_or(|t| t > Instant::now()) {
             Pill::Media
+        } else if self.busy_run().is_some() {
+            Pill::Runs
         } else {
             Pill::Idle
         }
+    }
+    pub fn live(&self, id: u64) -> Option<&Live> {
+        self.runs.iter().find(|l| l.workspace.id == id)
+    }
+    pub fn live_mut(&mut self, id: u64) -> Option<&mut Live> {
+        self.runs.iter_mut().find(|l| l.workspace.id == id)
+    }
+    /// The workspace to tell about: one that needs somebody, or else the last one that was started.
+    pub fn busy_run(&self) -> Option<&Live> {
+        let all = || self.runs.iter().rev().filter(|l| l.alive());
+        all().find(|l| l.resists() || l.failed().is_some()).or_else(|| all().next())
     }
     /// Between two songs Windows reports a pause, or nothing at all, for a moment. Whether that is worth waiting for: the
     /// pill would show something else in between. `open`: somebody is looking at the button, which must answer at once.

@@ -194,6 +194,8 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::LAYERS, tr("Mode"), Act::Open(What::Menu(Menu::Modes))));
             }
             v.push(i(g::TASK_VIEW, tr("Workspaces"), Act::Open(What::Workspaces)));
+            // What runs, and may be forgotten about.
+            v.extend(st.runs.iter().filter(|l| l.alive()).map(|l| i(NONE, &pair(&l.workspace.name, super::runs::summary(l)), Act::Open(What::Run(l.workspace.id)))));
             v.extend([
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
@@ -220,12 +222,33 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             };
             Calendar::MAIN.map(line).into()
         }
-        Menu::Workspace(name) => vec![
-            i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())),
-            i(g::EDIT, tr("Rename"), Act::RenameWorkspace(name.clone())),
-            None,
-            bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),
-        ],
+        Menu::Workspace(name) => {
+            let Some(w) = st.workspaces.get(name) else { return vec![] };
+            let mut v = vec![];
+            if !w.steps.is_empty() {
+                v.push(i(g::PLAY, tr("Start"), Act::RunWorkspace(w.id, false)));
+            }
+            if !w.windows.is_empty() {
+                v.push(i(g::TASK_VIEW, tr("Put the windows back"), Act::PutBack(name.clone())));
+            }
+            v.extend([
+                i(g::EDIT, tr("Rename"), Act::RenameWorkspace(name.clone())),
+                i(g::FILE, tr("Save…"), Act::SaveWorkspace(w.id)),
+                None,
+                bad(g::DELETE, tr("Delete"), Act::ForgetWorkspace(name.clone())),
+            ]);
+            v
+        }
+        Menu::EndRun(id) => {
+            let Some(l) = st.live(*id) else { return vec![] };
+            vec![
+                says(QUESTION, tr("End {}?").replace("{}", &l.workspace.name)),
+                says(NOTE, tr("What is not saved in it is lost").into()),
+                None,
+                bad(g::STOP, tr("End"), Act::Wish(*id, smooth_core::runs::Wish::Force)),
+                i(g::CLOSE, tr("Cancel"), Act::None),
+            ]
+        }
         Menu::ReplaceWorkspace(name) => {
             vec![
                 says(QUESTION, name.clone()),
