@@ -172,23 +172,38 @@ static WRITER: OnceLock<Sender<Job>> = OnceLock::new();
 pub struct Writer(Sender<Job>);
 enum Job {
     Write(PathBuf, Vec<u8>, Seal),
+    /// Nothing is written where it cannot be sealed.
+    WriteSealed(PathBuf, Vec<u8>, Open),
+    Remove(PathBuf),
     /// Says when everything before it is done.
     Done(Sender<()>),
+}
+impl Job {
+    /// Or which file could not be written.
+    fn run(self) -> Result<(), PathBuf> {
+        match self {
+            Job::Write(path, bytes, seal) => write_atomic(&path, &seal(bytes)).map_err(|_| path),
+            Job::WriteSealed(path, bytes, seal) => seal(bytes).and_then(|b| write_atomic(&path, &b)).map_err(|_| path),
+            Job::Remove(path) => {
+                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+                Ok(())
+            }
+            Job::Done(to) => {
+                let _ = to.send(());
+                Ok(())
+            }
+        }
+    }
 }
 impl Writer {
     /// `failed` hears, on that thread, which file could not be written.
     pub fn new(failed: impl Fn(&Path) + Send + 'static) -> Writer {
-        let (to, jobs) = channel();
+        let (to, jobs) = channel::<Job>();
         // Without the thread `write` does it by itself.
         let _ = std::thread::Builder::new().name("writer".into()).spawn(move || {
             for job in jobs {
-                match job {
-                    Job::Write(path, bytes, seal) => {
-                        if write_atomic(&path, &seal(bytes)).is_err() {
-                            failed(&path);
-                        }
-                    }
-                    Job::Done(to) => drop(to.send(())),
+                if let Err(path) = job.run() {
+                    failed(&path);
                 }
             }
         });
@@ -200,6 +215,19 @@ impl Writer {
         match self.0.send(Job::Write(path, bytes, seal)) {
             Err(SendError(Job::Write(path, bytes, seal))) => write_atomic(&path, &seal(bytes)),
             _ => Ok(()),
+        }
+    }
+    /// For what must never lie on the disk for anybody to read: if `seal` cannot do its work, nothing is written, and `failed`
+    /// hears of it.
+    pub fn write_sealed(&self, path: PathBuf, bytes: Vec<u8>, seal: Open) {
+        if let Err(SendError(job)) = self.0.send(Job::WriteSealed(path, bytes, seal)) {
+            let _ = job.run();
+        }
+    }
+    /// Deletes a file, or a folder with all that is in it, after everything that was written before.
+    pub fn remove(&self, path: PathBuf) {
+        if let Err(SendError(job)) = self.0.send(Job::Remove(path)) {
+            let _ = job.run();
         }
     }
     pub fn save<T: Serialize>(&self, path: PathBuf, value: &T) -> std::io::Result<()> {
@@ -379,6 +407,23 @@ pub fn forget(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_cannot_be_sealed_is_not_written_and_deleting_waits_its_turn() {
+        let dir = std::env::temp_dir().join(format!("smooth-sealed-{}", std::process::id()));
+        let (to, failed) = channel();
+        let w = Writer::new(move |p| to.send(p.to_path_buf()).unwrap());
+        w.write_sealed(dir.join("a"), b"a secret".to_vec(), |_| Err(std::io::ErrorKind::Unsupported.into()));
+        w.write_sealed(dir.join("b"), b"a secret".to_vec(), |b| Ok(b.into_iter().rev().collect()));
+        w.write_sealed(dir.join("c/1"), b"x".to_vec(), Ok);
+        w.remove(dir.join("c"));
+        w.remove(dir.join("never there"));
+        w.finish();
+        assert_eq!(failed.try_recv(), Ok(dir.join("a")));
+        assert!(failed.try_recv().is_err());
+        assert_eq!(std::fs::read(dir.join("b")).unwrap(), b"terces a");
+        assert!(!dir.join("a").exists() && !dir.join("c").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
     #[test]
     fn the_last_of_many_writes_stays() {
         let dir = std::env::temp_dir().join(format!("smooth-writer-{}", std::process::id()));

@@ -115,6 +115,15 @@ pub fn read_text(owner: isize) -> Option<String> {
     unsafe { text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)) }
 }
 
+/// The picture or the files somebody pastes into a field that takes pictures. Text comes first: who copies a table means its words.
+pub fn read_picture(owner: isize) -> Option<Clip> {
+    let found = {
+        let _open = Open::new(owner)?;
+        read_open()?
+    };
+    (!matches!(found, Reading::Text(_))).then(|| found.finish()).flatten()
+}
+
 /// A window for a thread to read with. Windows lets everyone in who names the same window, or none at
 /// all, and whoever closes the clipboard first closes it for the others too.
 pub fn reader() -> isize {
