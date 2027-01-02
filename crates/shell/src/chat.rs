@@ -735,9 +735,6 @@ impl App {
             return false;
         }
         let at = self.keyboard();
-        // With Alt it is AltGr, which writes letters on many keyboards.
-        let letter = ctrl && crate::win::held(VK_MENU);
-        let ctrl = ctrl && !letter;
         match k {
             VK_ESCAPE if self.st.chat.list => self.do_chat(Do::List, at),
             VK_N if ctrl => self.do_chat(Do::New, at),
@@ -749,7 +746,6 @@ impl App {
                 }
             }
             _ if self.st.field != Some(Field::Chat) || self.focus.is_some() => return false,
-            _ if letter => {}
             VK_RETURN if shift => self.write_chat("\n"),
             VK_RETURN => self.do_chat(Do::Send, at),
             VK_UP | VK_DOWN => self.chat_row(if k == VK_UP { Row::Up } else { Row::Down }, shift),
