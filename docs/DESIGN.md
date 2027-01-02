@@ -374,6 +374,13 @@ one of them at most). `core/layout.rs` places them.
   bar looks like in the meantime, or a wide island would jump to and fro.
 - Out in a corner of the screen a click means the island next to it.
 
+## Modes
+
+A mode is never applied to the settings, it is asked for when they are read: `Config::theme`, `do_not_disturb`, `hides` and `on_bar`. So nothing has
+to be remembered and put back, and a crash in between loses nothing. That means nobody may read `look.theme`, `alerts.do_not_disturb` or the
+zone of an island directly, unless it is about what is set and not about what counts now. A choice made against the mode is kept in `Modes::lifted`, which is not
+written down and ends with the next change of the mode.
+
 ## An upright bar
 
 At the left or the right edge the bar is as narrow as it is high elsewhere, and its rows stand below each other. There is one translator for this,

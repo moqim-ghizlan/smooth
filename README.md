@@ -266,6 +266,29 @@ If you keep them apart with `CLAUDE_CONFIG_DIR`, each account shows up on its ow
 Smooth connects one folder by itself. For the others, copy the `statusLine` part of that `settings.json` into theirs. Claude Code inside
 WSL can use the same command, with the path of Linux and `WSLENV=CLAUDE_CONFIG_DIR` in front of it.
 
+## Modes
+
+A mode is a name for what you want to have different for a while: islands to leave out, dark or light, quiet. It lies on top of your settings and
+never changes them, so leaving it brings back exactly what you had. There is no page for them yet; write up to six into `config.toml`, and they are there as
+soon as the file is saved:
+
+```toml
+[[modes.list]]
+name = "Work"
+without = ["gpu", "screen-time"]
+theme = "light"
+
+[[modes.list]]
+name = "Evening"
+without = ["cpu", "memory", "github"]
+theme = "dark"
+quiet = true
+```
+
+What you leave out of a mode stays as it is. Choose one with a right click on the bar, by typing its name in Start, or with the tile *Mode* in quick settings,
+which you can switch on under *Settings → Quick settings*. The pill, the apps and the clock cannot be left out. The settings say where a mode has changed
+something, and what you choose there counts at once, also against the mode.
+
 ## Limits from anywhere
 
 *Settings → AI limits → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this

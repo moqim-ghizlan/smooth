@@ -13,6 +13,11 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### Modes
+
+- Give a name to what you want to have different for a while: islands to leave out, dark or light, Do not disturb. Your settings are not touched, and
+  are all back when you leave the mode. For now modes are written into `config.toml`, as the readme shows.
+
 ### Notifications
 
 - A right click on a notification can put it off: for an hour, until the evening or until the next morning. Then it comes back in the pill, also after a
