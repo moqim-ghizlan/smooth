@@ -1,9 +1,11 @@
 //! The models a service offers. Asking for them costs nothing, and shows whether the key is right.
 use super::Service;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// What is not known is `None`, and nothing is made up for it: a list of our own would be wrong within months.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Model {
     pub id: String,
     pub name: String,

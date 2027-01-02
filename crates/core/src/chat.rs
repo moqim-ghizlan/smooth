@@ -280,6 +280,14 @@ impl Index {
         let chats: Vec<Head> = all.filter(|c| c.id != DRAFT && !c.is_empty()).map(Chat::head).collect();
         Index { last: chats.iter().map(|c| c.id).max().unwrap_or(0), chats, left: None }
     }
+    /// What is in the folder counts: an entry without a file goes, and a file without an entry gets one. The computer may have
+    /// stopped between the two.
+    pub fn mend(&mut self, files: &[u64], read: impl Fn(u64) -> Option<Chat>) {
+        self.chats.retain(|h| files.contains(&h.id));
+        let lost: Vec<Chat> = files.iter().filter(|n| **n != DRAFT && self.get(**n).is_none()).filter_map(|n| read(*n).map(|c| Chat { id: *n, ..c })).collect();
+        self.chats.extend(Index::rebuild(lost.iter()).chats);
+        self.last = files.iter().copied().max().unwrap_or(0).max(self.last);
+    }
     pub fn get(&self, id: u64) -> Option<&Head> {
         self.chats.iter().find(|c| c.id == id)
     }
@@ -531,6 +539,10 @@ impl Chats {
         let held = self.index.chats.iter().filter(|h| !h.kept).count() - free.len();
         let late = |h: &Head| days.is_some_and(|d| now - h.used > i64::from(d) * 86400);
         free.iter().enumerate().filter(|(i, h)| held + i >= MOST || late(h)).map(|(_, h)| h.id).collect()
+    }
+    /// The files are gone: what was not read from them is, too.
+    pub fn only_open(&mut self) {
+        self.index.chats.retain(|h| self.open.contains_key(&h.id));
     }
     /// Lets go of what is on the disk and not needed now.
     pub fn close_others(&mut self) {
@@ -827,5 +839,16 @@ mod tests {
     fn the_list_goes_by_days() {
         let today = Date::new(2027, 1, 2);
         assert_eq!([0, 1, 2, 6, 7, -1].map(|n| age(today.add(-n), today)), [Age::Today, Age::Yesterday, Age::Week, Age::Week, Age::Older, Age::Today]);
+    }
+    #[test]
+    fn the_list_follows_what_is_in_the_folder() {
+        let chat = |id: u64| Chat { id, title: format!("{id}"), turns: vec![Said::new(Who::User, vec![Piece::Text("a".into())], 1)], ..Default::default() };
+        let mut i = Index::rebuild([chat(1), chat(2)].iter());
+        i.mend(&[DRAFT, 2, 7, 9], |n| (n != 9).then(|| chat(n)));
+        assert_eq!(i.chats.iter().map(|h| h.id).collect::<Vec<_>>(), [2, 7]);
+        assert_eq!(i.last, 9, "a number that is taken on the disk is not given away again");
+        let mut all = Index::default();
+        all.mend(&[3, 4], |n| Some(chat(n)));
+        assert_eq!((all.chats.len(), all.last), (2, 4), "also when the list is lost");
     }
 }
