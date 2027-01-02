@@ -97,7 +97,7 @@ pub fn least(w: &What) -> (f32, f32) {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Workspaces | What::Run(_) | What::Review => Some(Island::Pill),
+        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Run(_) | What::Review => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -1683,7 +1683,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update, What::Workspaces, What::Run(1), What::Review] {
+            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update, What::Run(1), What::Review] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             for what in [What::Quick(Quick::Main), What::Weather] {
@@ -1692,6 +1692,7 @@ mod tests {
             for i in [Island::Memory, Island::Cpu, Island::Gpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper] {
                 assert_eq!(grows_from(&st, &What::Widget(i)), (!floating).then_some(i), "{i:?}");
             }
+            assert_eq!(grows_from(&st, &What::Workspaces), (!floating).then_some(Island::Workspaces));
             assert_eq!(grows_from(&st, &What::Widget(Island::Apps)), None);
             assert_eq!(grows_from(&st, &What::Windows("app".into())), None);
         }

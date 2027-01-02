@@ -349,6 +349,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Chat => tr("Chat"),
+        Island::Workspaces => tr("Workspaces"),
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),

@@ -1095,3 +1095,4 @@ The next step waits for it = Langkah berikutnya menunggunya
 The next step does not wait = Langkah berikutnya tidak menunggu
 Close when you click elsewhere = Tutup saat mengeklik di tempat lain
 Otherwise the chat, the workspaces and the settings stay until you close them = Jika tidak, obrolan, ruang kerja, dan pengaturan tetap terbuka sampai Anda menutupnya
+Taking longer than usual. Still waiting = Lebih lama dari biasanya. Masih menunggu

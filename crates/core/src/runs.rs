@@ -66,6 +66,9 @@ pub struct Stage {
     /// It was asked to end and is still there.
     #[serde(default)]
     pub resists: bool,
+    /// The time for it is over, but a server is still running that may only be slow. So the waiting goes on.
+    #[serde(default)]
+    pub late: bool,
     /// Start it once more when it has ended.
     #[serde(default)]
     again: bool,
@@ -76,7 +79,7 @@ pub struct Stage {
 }
 impl Stage {
     fn new() -> Stage {
-        Stage { state: State::Waiting, turn: 0, program: None, ended: None, resists: false, again: false, window: None, closing: false }
+        Stage { state: State::Waiting, turn: 0, program: None, ended: None, resists: false, late: false, again: false, window: None, closing: false }
     }
 }
 
@@ -195,6 +198,13 @@ impl Live {
     pub fn heard(&mut self, step: u32, turn: u32, news: News) -> Vec<Todo> {
         let Some(n) = self.at(step).filter(|n| self.stages[*n].turn == turn) else { return vec![] };
         let lasts = self.what(n).lasts();
+        // Nobody knows how long a server needs until it answers. As long as it is there, it may still do so.
+        let slow = (0..n).any(|m| self.what(m).lasts() && (self.stages[m].program.is_some() || self.stages[m].state == State::Starting));
+        if slow && matches!(news, News::Failed(Why::NoAnswer(_))) && self.stages[n].state == State::Starting {
+            let todo = self.start(n);
+            self.stages[n].late = true;
+            return vec![todo];
+        }
         let s = &mut self.stages[n];
         let starting = s.state == State::Starting;
         match news {
@@ -543,7 +553,7 @@ mod tests {
     fn a_step_that_failed_can_be_tried_again_or_left_out() {
         let first = || {
             let mut l = waiting();
-            assert!(l.heard(4, 1, News::Failed(Why::NoAnswer(8000))).is_empty());
+            assert!(l.heard(4, 1, News::Failed(Why::Taken(8000, String::new()))).is_empty());
             l
         };
         let mut l = first();
@@ -563,6 +573,22 @@ mod tests {
         assert_eq!(l.asked(Wish::Skip(4)), [Todo::Cancel(4), Todo::Start(5, 1)]);
         assert!(l.heard(4, 1, News::Failed(Why::NoAnswer(8000))).is_empty());
         assert_eq!(l.stages[3].state, Skipped);
+    }
+    #[test]
+    fn a_slow_server_gets_all_the_time_it_needs() {
+        let mut l = waiting();
+        for turn in 1..5 {
+            assert_eq!(l.heard(4, turn, News::Failed(Why::NoAnswer(8000))), [Todo::Start(4, turn + 1)]);
+            assert!(l.starting() && l.stages[3].late && l.failed().is_none() && l.skippable(4));
+        }
+        assert_eq!(l.heard(4, 5, News::Ready), [Todo::Start(5, 1)]);
+        // Once no server is left, nobody will answer.
+        let mut l = waiting();
+        l.heard(4, 1, News::Failed(Why::NoAnswer(8000)));
+        assert_eq!(l.heard(2, 1, News::Gone), [Todo::Cancel(4)]);
+        let (mut l, _) = Live::begin(of(vec![PORT, pages(None)]));
+        assert!(l.heard(1, 1, News::Failed(Why::NoAnswer(8000))).is_empty());
+        assert_eq!(states(&l), [Failed(Why::NoAnswer(8000)), Waiting]);
     }
     #[test]
     fn a_server_that_dies_ends_the_waiting_for_its_port_at_once() {

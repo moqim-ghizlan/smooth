@@ -1096,3 +1096,4 @@ The next step waits for it = Järgmine samm ootab seda
 The next step does not wait = Järgmine samm ei oota
 Close when you click elsewhere = Sule, kui klõpsad mujal
 Otherwise the chat, the workspaces and the settings stay until you close them = Muidu jäävad vestlus, tööruumid ja sätted avatuks, kuni need suled
+Taking longer than usual. Still waiting = Võtab tavalisest kauem. Ootamine jätkub

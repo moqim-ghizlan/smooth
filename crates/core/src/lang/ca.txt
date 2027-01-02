@@ -1100,3 +1100,4 @@ The next step waits for it = El pas següent l'espera
 The next step does not wait = El pas següent no espera
 Close when you click elsewhere = Tanca en fer clic en un altre lloc
 Otherwise the chat, the workspaces and the settings stay until you close them = Si no, el xat, els espais de treball i la configuració es queden fins que els tanques
+Taking longer than usual. Still waiting = Triga més del normal. Encara s'espera

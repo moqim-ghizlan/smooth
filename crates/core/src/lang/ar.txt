@@ -1101,3 +1101,4 @@ The next step waits for it = الخطوة التالية تنتظرها
 The next step does not wait = الخطوة التالية لا تنتظر
 Close when you click elsewhere = الإغلاق عند النقر في مكان آخر
 Otherwise the chat, the workspaces and the settings stay until you close them = وإلا تبقى الدردشة ومساحات العمل والإعدادات مفتوحة حتى تغلقها
+Taking longer than usual. Still waiting = يستغرق وقتًا أطول من المعتاد. ما زال الانتظار جاريًا

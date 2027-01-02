@@ -1095,3 +1095,4 @@ The next step waits for it = 下一步會等它完成
 The next step does not wait = 下一步不會等待
 Close when you click elsewhere = 按一下其他位置時關閉
 Otherwise the chat, the workspaces and the settings stay until you close them = 否則聊天、工作區和設定會一直開啟，直到你關閉它們
+Taking longer than usual. Still waiting = 比平常花的時間更長，仍在等待

@@ -1214,9 +1214,10 @@ mod tests {
     #[test]
     fn a_question_says_nothing_about_whoever_asks() {
         let s = system(Date { y: 2027, m: 1, d: 2 }, true);
-        assert!(s.contains("2027-01-02") && !system(Date { y: 2027, m: 1, d: 2 }, false).contains("workspace"));
+        let without = system(Date { y: 2027, m: 1, d: 2 }, false);
+        assert!(s.contains("2027-01-02") && without.contains(tr("The AI may manage my workspaces")), "without tools it knows where the switch is");
         for private in [util::user_name(), std::env::var("COMPUTERNAME").unwrap_or_default()] {
-            assert!(private.len() < 4 || !s.contains(&private));
+            assert!(private.len() < 4 || !s.contains(&private) && !without.contains(&private));
         }
     }
 }

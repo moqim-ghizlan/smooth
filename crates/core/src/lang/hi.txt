@@ -1092,3 +1092,4 @@ The next step waits for it = अगला चरण इसका इंतज़
 The next step does not wait = अगला चरण इंतज़ार नहीं करता
 Close when you click elsewhere = कहीं और क्लिक करने पर बंद करें
 Otherwise the chat, the workspaces and the settings stay until you close them = वरना चैट, कार्यस्थान और सेटिंग तब तक खुले रहते हैं जब तक आप उन्हें बंद न करें
+Taking longer than usual. Still waiting = सामान्य से ज़्यादा समय लग रहा है। अब भी इंतज़ार जारी है

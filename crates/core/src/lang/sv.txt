@@ -1096,3 +1096,4 @@ The next step waits for it = Nästa steg väntar på det
 The next step does not wait = Nästa steg väntar inte
 Close when you click elsewhere = Stäng när du klickar någon annanstans
 Otherwise the chat, the workspaces and the settings stay until you close them = Annars är chatten, arbetsytorna och inställningarna kvar tills du stänger dem
+Taking longer than usual. Still waiting = Tar längre tid än vanligt. Väntar fortfarande

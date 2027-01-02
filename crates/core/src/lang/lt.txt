@@ -1098,3 +1098,4 @@ The next step waits for it = Kitas žingsnis jo laukia
 The next step does not wait = Kitas žingsnis nelaukia
 Close when you click elsewhere = Uždaryti spustelėjus kitur
 Otherwise the chat, the workspaces and the settings stay until you close them = Kitaip pokalbis, darbo sritys ir nustatymai lieka, kol juos uždarysite
+Taking longer than usual. Still waiting = Trunka ilgiau nei įprastai. Vis dar laukiama

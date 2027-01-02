@@ -56,6 +56,7 @@ A finished download can wait there in the same way, if you switch that on under 
 **Workspaces** remember where your windows are. Arrange them as you like, give them a name with a right click on the bar, and that name puts them back
 later, from the same place or from the search. Only windows that are open move; nothing is started, closed or brought to you from another
 virtual desktop, and programs that run as administrator stay where they are. A workspace can also [start what you work with](#workspaces-that-start-something).
+*Settings → Islands → Workspaces* puts a button for them on the bar.
 
 **Panels like windows.** Drag the chat, the workspaces or the settings where nothing is to be clicked, and pull their edges to change their size. A double click there puts
 them back. With *Settings → General → Close when you click elsewhere* off they stay open while you work in other windows.
@@ -335,7 +336,7 @@ give it a name and a folder, and add its steps one by one. *Edit* in the menu of
 | `app` | an app by its name, its id or its file, and what it is given |
 | `run` | a command in `"shell"`: `"powershell"`, `"cmd"` or `"none"`. `lasts` is for a server, which is not meant to end; without it the next step waits until the command is done. `shown` gives it a window of its own |
 | `pages` | in a new window of that `browser`; without one they open wherever Windows opens them, and are never closed |
-| `port` | waits until something answers there, for at most `within` seconds |
+| `port` | waits until something answers there. After `within` seconds it gives up, unless a server of the workspace is still running: that one may only be slow, so the waiting goes on |
 | `pause` | `secs` |
 
 Each step can have a `name`, a `folder` of its own, and `waits`: whether the next one comes only after it. You see all of it before it can start for the first time, and

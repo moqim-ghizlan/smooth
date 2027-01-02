@@ -1098,3 +1098,4 @@ The next step waits for it = Nākamais solis to gaida
 The next step does not wait = Nākamais solis negaida
 Close when you click elsewhere = Aizvērt, noklikšķinot citur
 Otherwise the chat, the workspaces and the settings stay until you close them = Citādi tērzēšana, darbvietas un iestatījumi paliek atvērti, līdz tos aizverat
+Taking longer than usual. Still waiting = Ilgst vairāk nekā parasti. Joprojām gaida

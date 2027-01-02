@@ -376,7 +376,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "run" => {}
-                "run-failed" => drop(l.heard(4, 1, News::Failed(Why::NoAnswer(5173)))),
+                "run-failed" => drop(l.heard(4, 1, News::Failed(Why::Taken(5173, "node.exe".into())))),
+                "run-late" => drop(l.heard(4, 1, News::Failed(Why::NoAnswer(5173)))),
                 _ => {
                     l.heard(4, 1, News::Ready);
                     l.heard(5, 1, News::Sent);

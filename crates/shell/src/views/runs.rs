@@ -42,6 +42,7 @@ fn stands(c: &Palette, s: &Stage) -> (String, Color) {
     }
     match &s.state {
         Stands::Waiting => (tr("Waiting").into(), c.faint),
+        Stands::Starting if s.late => (tr("Taking longer than usual. Still waiting").into(), c.warn),
         Stands::Starting => (tr("Starting…").into(), c.text),
         Stands::Running => (tr("Running").into(), c.good),
         Stands::Done | Stands::Sent => (tr("Finished").into(), c.good),
@@ -292,6 +293,8 @@ mod tests {
         hear(&mut st, 1, News::Ready);
         assert_eq!(labels(&st), ["Close", "Stop", "Stop", "Restart", "Show output", "Skip"]);
         hear(&mut st, 2, News::Failed(Why::NoAnswer(5173)));
+        assert_eq!(labels(&st), ["Close", "Stop", "Stop", "Restart", "Show output", "Skip"], "the server may only be slow");
+        st.runs[0].heard(2, 2, News::Failed(Why::Taken(5173, String::new())));
         assert_eq!(labels(&st), ["Close", "Stop", "Stop", "Restart", "Show output", "Try again", "Skip"]);
         st.runs[0].asked(Wish::Stop);
         hear(&mut st, 1, News::Resists);

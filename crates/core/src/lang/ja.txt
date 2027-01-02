@@ -1095,3 +1095,4 @@ The next step waits for it = 次のステップはこれを待ちます
 The next step does not wait = 次のステップは待ちません
 Close when you click elsewhere = ほかの場所をクリックしたら閉じる
 Otherwise the chat, the workspaces and the settings stay until you close them = オフにすると、チャット、ワークスペース、設定は閉じるまで開いたままになります
+Taking longer than usual. Still waiting = 通常より時間がかかっています。引き続き待機中

@@ -1101,3 +1101,4 @@ The next step waits for it = A próxima etapa espera por ela
 The next step does not wait = A próxima etapa não espera
 Close when you click elsewhere = Fechar ao clicar em outro lugar
 Otherwise the chat, the workspaces and the settings stay until you close them = Caso contrário, o chat, os espaços de trabalho e as configurações ficam até você fechá-los
+Taking longer than usual. Still waiting = Está demorando mais que o normal. Ainda aguardando

@@ -1097,3 +1097,4 @@ The next step waits for it = Следующий шаг ждёт его
 The next step does not wait = Следующий шаг не ждёт
 Close when you click elsewhere = Закрывать по щелчку в другом месте
 Otherwise the chat, the workspaces and the settings stay until you close them = Иначе чат, рабочие пространства и настройки остаются, пока вы их не закроете
+Taking longer than usual. Still waiting = Дольше обычного. Ожидание продолжается

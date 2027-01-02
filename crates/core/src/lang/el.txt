@@ -1096,3 +1096,4 @@ The next step waits for it = Το επόμενο βήμα το περιμένε�
 The next step does not wait = Το επόμενο βήμα δεν περιμένει
 Close when you click elsewhere = Κλείσιμο με κλικ αλλού
 Otherwise the chat, the workspaces and the settings stay until you close them = Αλλιώς η συνομιλία, οι χώροι εργασίας και οι ρυθμίσεις μένουν ανοιχτά μέχρι να τα κλείσετε
+Taking longer than usual. Still waiting = Διαρκεί περισσότερο από το συνηθισμένο. Η αναμονή συνεχίζεται

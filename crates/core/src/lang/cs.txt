@@ -1096,3 +1096,4 @@ The next step waits for it = Další krok na něj čeká
 The next step does not wait = Další krok nečeká
 Close when you click elsewhere = Zavřít po kliknutí jinam
 Otherwise the chat, the workspaces and the settings stay until you close them = Jinak chat, pracovní prostory a nastavení zůstanou, dokud je nezavřete
+Taking longer than usual. Still waiting = Trvá to déle než obvykle. Stále se čeká

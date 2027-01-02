@@ -1094,3 +1094,4 @@ The next step waits for it = 다음 단계가 이 단계를 기다립니다
 The next step does not wait = 다음 단계가 기다리지 않습니다
 Close when you click elsewhere = 다른 곳을 클릭하면 닫기
 Otherwise the chat, the workspaces and the settings stay until you close them = 끄면 채팅, 작업 공간, 설정이 직접 닫을 때까지 열려 있습니다
+Taking longer than usual. Still waiting = 평소보다 오래 걸립니다. 계속 기다리는 중

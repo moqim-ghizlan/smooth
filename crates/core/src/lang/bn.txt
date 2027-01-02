@@ -1095,3 +1095,4 @@ The next step waits for it = পরের ধাপ এটির জন্য �
 The next step does not wait = পরের ধাপ অপেক্ষা করে না
 Close when you click elsewhere = অন্য কোথাও ক্লিক করলে বন্ধ করো
 Otherwise the chat, the workspaces and the settings stay until you close them = নইলে চ্যাট, কাজের জায়গা আর সেটিংস তুমি বন্ধ না করা পর্যন্ত খোলা থাকে
+Taking longer than usual. Still waiting = স্বাভাবিকের চেয়ে বেশি সময় লাগছে। এখনও অপেক্ষা চলছে

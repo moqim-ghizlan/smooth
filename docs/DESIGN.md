@@ -498,7 +498,7 @@ next, so every way it can go wrong is a test without a single program. `shell/ru
   opened it. So `core/ours.rs` wants more: for an editor the name of the folder in the title, and no window that had it before; for a browser that it was told to open
   a new window; for any other app that it had none. In doubt, as with two, none is ours. Such a window is closed like with its cross, and may ask whether to save.
 - Nothing is started with the rights of an administrator, and while Smooth has them no command is.
-- A port is tried on 127.0.0.1 and ::1 during its step only. Before the first server starts, the ports that are waited for behind it are tried once: somebody who answers already is most
+- A port is tried on 127.0.0.1 and ::1 during its step only. When its time is over while a server in front of it still runs, it is tried for as long again (`Stage::late`): only the end of the server says that nobody will answer. Before the first server starts, the ports that are waited for behind it are tried once: somebody who answers already is most
   likely the server of last time, and everything would look fine while showing an old version.
 - A workspace starts only if the sum of its steps is the one somebody has said yes to. So a file from elsewhere is read first, gets a name nobody has, and one that was changed by another program again.
 

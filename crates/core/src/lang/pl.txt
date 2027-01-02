@@ -1095,3 +1095,4 @@ The next step waits for it = Następny krok na to czeka
 The next step does not wait = Następny krok nie czeka
 Close when you click elsewhere = Zamykaj po kliknięciu gdzie indziej
 Otherwise the chat, the workspaces and the settings stay until you close them = W przeciwnym razie czat, obszary robocze i ustawienia zostają, dopóki ich nie zamkniesz
+Taking longer than usual. Still waiting = Trwa dłużej niż zwykle. Nadal czeka

@@ -1098,3 +1098,4 @@ The next step waits for it = Naslednji korak ga počaka
 The next step does not wait = Naslednji korak ne čaka
 Close when you click elsewhere = Zapri ob kliku drugam
 Otherwise the chat, the workspaces and the settings stay until you close them = Sicer klepet, delovni prostori in nastavitve ostanejo, dokler jih ne zaprete
+Taking longer than usual. Still waiting = Traja dlje kot običajno. Še vedno se čaka

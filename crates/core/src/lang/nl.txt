@@ -1097,3 +1097,4 @@ The next step waits for it = De volgende stap wacht erop
 The next step does not wait = De volgende stap wacht niet
 Close when you click elsewhere = Sluiten als je ergens anders klikt
 Otherwise the chat, the workspaces and the settings stay until you close them = Anders blijven de chat, de werkruimten en de instellingen open tot je ze sluit
+Taking longer than usual. Still waiting = Duurt langer dan normaal. Er wordt nog gewacht

@@ -3101,6 +3101,7 @@ impl App {
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
+            What::Workspaces => Island::Workspaces,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {

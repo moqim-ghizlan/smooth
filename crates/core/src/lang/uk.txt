@@ -1097,3 +1097,4 @@ The next step waits for it = Наступний крок чекає на ньо�
 The next step does not wait = Наступний крок не чекає
 Close when you click elsewhere = Закривати після клацання деінде
 Otherwise the chat, the workspaces and the settings stay until you close them = Інакше чат, робочі простори й налаштування залишаються, доки ви їх не закриєте
+Taking longer than usual. Still waiting = Довше, ніж зазвичай. Очікування триває
