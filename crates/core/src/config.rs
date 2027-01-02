@@ -466,6 +466,9 @@ pub enum CornerAct {
     Desktop,
     Lock,
 }
+impl CornerAct {
+    pub const ALL: [CornerAct; 5] = [CornerAct::Nothing, CornerAct::Start, CornerAct::TaskView, CornerAct::Desktop, CornerAct::Lock];
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Corners {

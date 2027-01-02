@@ -379,6 +379,10 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.backing",
             "bar.locked",
             "bar.scrolling",
+            "corners.top_left",
+            "corners.bottom_left",
+            "corners.bottom_right",
+            "corners.delay",
         ],
         Page::Islands => &[
             "bar.order",
@@ -718,6 +722,44 @@ fn bar(l: &mut List) {
         l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
     }
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
+    corners(l);
+}
+
+pub fn corner_act(a: CornerAct) -> &'static str {
+    match a {
+        CornerAct::Nothing => tr("Nothing"),
+        CornerAct::Start => tr("Start"),
+        CornerAct::TaskView => tr("Task View"),
+        CornerAct::Desktop => tr("Show desktop"),
+        CornerAct::Lock => tr("Lock"),
+    }
+}
+fn corners(l: &mut List) {
+    use smooth_core::corners::Corner;
+    let cfg = &l.ui.st.cfg;
+    l.section(tr("Corners of the screen"));
+    let widest = CornerAct::ALL.iter().map(|a| l.ui.p.measure(corner_act(*a), 13.0, 600)).fold(0.0, f32::max);
+    for c in Corner::ALL {
+        let name = match c {
+            Corner::TopLeft => tr("Top left"),
+            Corner::BottomLeft => tr("Bottom left"),
+            Corner::BottomRight => tr("Bottom right"),
+        };
+        if c.touches(cfg.bar.edge) {
+            l.row(name, tr("The bar is there"), 0.0);
+        } else {
+            l.select(name, "", corner_act(cfg.corners.of(c)), widest, Menu::Corner(c));
+        }
+    }
+    if Corner::ALL.iter().any(|c| cfg.corner(*c) != CornerAct::Nothing) {
+        let delays = [tr("Short"), tr("Medium"), tr("Long")].into_iter().zip(Corners::DELAYS);
+        l.pick(
+            tr("Delay"),
+            tr("How long the pointer has to rest there"),
+            &delays.map(|(name, ms)| (name, cfg.corners.delay == ms, Rc::new(move |c: &mut Config| c.corners.delay = ms) as Change)).collect::<Vec<_>>(),
+        );
+    }
+    l.note(tr("Clicks right in a corner that is used here reach no other program. Top right is left alone: many close their windows there."));
 }
 
 fn islands(l: &mut List) {

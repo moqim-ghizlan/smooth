@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Mode, Several, Showing, StartButton, StartSize, Tile};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, CornerAct, Edge, Engine, Island, Layout, Mode, Several, Showing, StartButton, StartSize, Tile};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -478,6 +478,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             modes(st);
             What::Settings(Page::Islands)
         }
+        "settings-corners" => {
+            (st.cfg.bar.edge, st.cfg.corners.bottom_right) = (Edge::Top, CornerAct::Desktop);
+            What::Settings(Page::Bar)
+        }
+        "menu-corner" => What::Menu(Menu::Corner(smooth_core::corners::Corner::BottomRight)),
         "menu-limits" => What::Menu(Menu::Limits),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {

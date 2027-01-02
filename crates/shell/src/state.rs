@@ -124,6 +124,8 @@ pub enum Menu {
     Stash(u64),
     /// The modes somebody has made.
     Modes,
+    /// What this corner of the screen can do.
+    Corner(smooth_core::corners::Corner),
     /// How long an app may be in front before the pill says so.
     Limit(String),
     /// The question what of an event that comes back is to go, and the day it was asked on.
