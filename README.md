@@ -44,7 +44,8 @@ notification, a volume change, a microphone or camera in use, a login code to co
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.
-The text in a picture can be copied, and a link becomes a QR code for your phone. How many things stay, and for how long, is up to you.
+The text in a picture can be copied, and a link becomes a QR code for your phone. The other way round, the QR code in a screenshot is read on
+your computer: you see which site it leads to, and nothing opens until you say so. How many things stay, and for how long, is up to you.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.

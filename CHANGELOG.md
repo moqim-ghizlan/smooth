@@ -13,6 +13,13 @@ those who use Smooth: what they will notice, in plain words.
 - Start finds the bookmarks of Chrome, Edge and Brave by name, folder and site, if you switch that on under *Settings → Start and search*. They are
   read on your computer and go nowhere.
 
+### QR codes
+
+- Read the QR code in a picture or a screenshot, without your phone: from the card of a screenshot, or from the menu of a picture under Win+V. What it
+  says is copied. For a link you see which site it leads to, and a button opens it: nothing ever opens by itself. What sets up login codes, and the
+  password of a Wi-Fi network, is copied but neither shown nor kept. It is done on your computer. The picture itself stays in the list until you
+  delete it, also if there is a secret in it. Codes photographed at an angle cannot be read yet.
+
 ### Workspaces
 
 - Keep where your windows are under a name, and put them back there later: after a screen was unplugged, or when everything is in a mess. It is in the menu of the bar, and

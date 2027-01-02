@@ -242,6 +242,18 @@ Text that looks like an access key, a token or a private key is not remembered (
 or a page about passwords has to stay. The text in a picture is read by Windows on this computer (`platform/ocr.rs`), and QR codes are made by
 `core/qr.rs`, at the lowest level of correction and up to 858 bytes: more would be too fine for the camera of a phone.
 
+They are read by our own code too, without a library: what is on a screen stands straight, which leaves mostly arithmetic. `core/qr_find.rs` looks for the
+three large marks (1:1:3:1:1 in both directions), tries the sizes that fit their distance and takes the one whose dotted lines alternate, then reads each
+square in its middle. What is dark is decided for each part of the picture, as a page can have several backgrounds. `core/qr_read.rs` undoes the mask,
+puts right what is wrong (Reed-Solomon) and *checks it again*: a code that is too damaged says nothing rather than something else, and a kind of content we do
+not know is not left out quietly. The codes in `core/tests/qr.txt` were made by another tool, because reading only what we write would not show a mistake
+made twice. Codes at an angle, as through a camera, are not found. It runs on a thread of its own and only when asked for, so the line is there for every picture.
+
+A QR code is a link nobody can read, which is why it is used to lead people astray. So nothing it says is ever opened by itself (`core/scanned.rs`). A
+button offers to, for `http` and `https` only, and not if the address has hidden characters, a name before an `@`, or a `\`. A click on the message is not
+enough. The site is always shown, and it is the path that is cut. `otpauth:` and `WIFI:` are copied as secrets, which our own list leaves out like any other
+program should. The picture they were in stays in the list.
+
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
 sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.
