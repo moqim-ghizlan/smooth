@@ -163,6 +163,10 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
     c.star(first);
     let last = c.shown().id;
     c.begin(now);
+    if name == "chat-keyless" {
+        st.assistant.ready = false;
+        return Some(PANEL);
+    }
     if name == "chat-empty" {
         c.before = Some(last);
         return Some(PANEL);
@@ -274,6 +278,25 @@ fn talk(st: &mut State, name: &str) -> Option<What> {
             st.chat.ripe = st.chat.card();
             if name == "chat-commands" {
                 st.chat.unfolded.insert((st.chat.all.shown().id, 1));
+            }
+        }
+        "chat-slash" | "chat-slash-values" | "chat-slash-hint" | "chat-slash-held" | "chat-files" => {
+            end(c, CODE, Event::End(Why::Done));
+            let text = match name {
+                "chat-slash" => "/",
+                "chat-slash-values" => "/settings ",
+                "chat-slash-hint" => "/timer ",
+                "chat-slash-held" => "/timmer 10",
+                _ => "What is in @",
+            };
+            st.chat.slash.book.switch("stop", false);
+            st.recent = [r"C:\Work\Garden.txt", r"C:\One\Letter.txt", r"C:\Two\Letter.txt"].map(|p| (p.rsplit('\\').next().unwrap_or(p).into(), p.into())).into();
+            st.drafts.insert(Field::Chat, TextBox::new(text));
+            st.chat.slash.open = smooth_core::slash::token(&st.chat.slash.book, text, text.chars().count()).and_then(|t| crate::slash::offered(st, t));
+            if name == "chat-slash-held" {
+                let button = Some((tr("Send it as a message"), Act::Chat(crate::chat::Do::AsIs)));
+                let text = tr("There is no such command, so nothing was sent. Did you mean /{}?").replace("{}", "timer");
+                (st.chat.slash.open, st.chat.slash.said) = (None, Some(crate::slash::Said { button, ..crate::slash::Said::bad(text) }));
             }
         }
         "chat-list" | "menu-chat" | "menu-chats" => {
@@ -1013,7 +1036,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                     }
                     if let Some((a, h)) = out.day {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx)));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| views::day(&mut Ui::new(p, &st, ctx), &what));
                         p.unclip();
                     }
                 })?;
@@ -1140,7 +1163,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         if let Some((r, h)) = out.day {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx)));
+            p.inner(rect(r.x, r.y, r.w, h), |p| views::day(&mut Ui::new(p, st, ctx), w));
             p.unclip();
         }
     });

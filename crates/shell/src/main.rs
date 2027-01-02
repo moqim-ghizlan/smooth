@@ -19,6 +19,7 @@ mod pick;
 mod render;
 mod runs;
 mod search;
+mod slash;
 mod start;
 mod state;
 mod surface;

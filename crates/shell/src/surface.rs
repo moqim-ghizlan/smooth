@@ -203,7 +203,7 @@ impl Body {
                     p.clip(rect(0.0, 0.0, self.area.w, free));
                     let mut ui = Ui::new(p, cx.st, cx.ctx);
                     if self.day.is_some() {
-                        views::day(&mut ui);
+                        views::day(&mut ui, w);
                     } else {
                         views::body(&mut ui, w);
                     }
@@ -286,6 +286,12 @@ impl Body {
         go(&l.visual, h!("Offset.Y"), Some(top + (BY * k).round()), top, Some(on), Duration::ZERO)?;
         self.rise = Some((y, l));
         Ok(())
+    }
+    /// Come from a little below.
+    fn arrive(&self, cx: &Cx) -> Result<()> {
+        let y = px(self.area, cx.scale).y;
+        fade(&self.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+        go(&self.clip, h!("Offset.Y"), Some(y + (10.0 * cx.scale).round()), y, cx.motion.follow(), Duration::ZERO)
     }
     /// Keep in the middle what belongs there. A list that has only just come begins with it.
     fn middle(&mut self, cx: &Cx, w: &What) -> Result<()> {
@@ -609,6 +615,11 @@ impl Page {
                         b.centre = old.centre;
                     }
                     glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
+                    if end && old.scroll > b.scroll && cx.motion.follow().is_some() {
+                        // There is more room again, as the list of the commands has gone.
+                        glide(&b.scroller, 0.0, -(old.scroll * cx.scale).round(), None)?;
+                        glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
+                    }
                     if end && old.at_end() && b.scroll != b.limit() {
                         b.scroll = b.limit();
                         glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
@@ -671,7 +682,13 @@ impl Page {
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
         self.body = self.lay(cx, w, body, self.out.body, None, swap)?;
-        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), false)?;
+        // The commands of the chat come and go, the list of a day is simply there.
+        let slides = *w == crate::chat::PANEL;
+        let comes = slides && day.is_none();
+        self.day = self.lay(cx, w, day, self.out.day, Some(cx.st.day), slides && self.out.day.is_none())?;
+        if let Some(b) = self.day.as_ref().filter(|_| comes) {
+            b.arrive(cx)?;
+        }
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
             self.hover(cx, None)?;

@@ -48,11 +48,11 @@ struct Awaited {
 }
 /// An app to start, and how its windows are known.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Target {
+pub struct Target {
     /// What Windows is asked to open.
-    open: String,
+    pub open: String,
     /// The app on the bar, and the name of its program. Empty if not known.
-    id: String,
+    pub id: String,
     stem: String,
 }
 /// What was written down about those that ran, as far as it is still there, with their programs.
@@ -534,7 +534,7 @@ fn ours(w: &Window) -> bool {
 }
 
 /// Which app is meant by its id, its name or its file.
-fn aim(st: &State, target: &str) -> Target {
+pub fn aim(st: &State, target: &str) -> Target {
     let target = target.trim().trim_matches('"');
     let called = file_of(target);
     if target.contains(":\\") {

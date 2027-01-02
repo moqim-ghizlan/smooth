@@ -623,6 +623,11 @@ fn notice(st: &State) -> Option<Notice> {
     let (c, model, text) = (&st.chat, st.model(), st.draft(Field::Chat));
     let new = || Some((tr("New conversation"), Act::Chat(Do::New)));
     let other = || Some((tr("Model"), models(st)));
+    if !st.assistant.ready {
+        // An empty chat says so in its middle.
+        let says = || (tr(super::slash::KEYLESS), false, Some((tr("Settings"), Act::Open(What::Settings(Page::Assistant)))));
+        return (!c.all.shown().is_empty()).then(says);
+    }
     if st.cfg.assistant.model.is_empty() {
         return Some((tr("Choose a model first"), true, other()));
     }
@@ -686,6 +691,7 @@ pub fn draw(ui: &mut Ui) {
 
     field(ui, &mut a);
     a.cut_bottom(10.0);
+    super::slash::above(ui, &mut a);
     if let Some((says, bad, does)) = notice(st) {
         let button = does.map(|(label, act)| (label, act, (ui.p.measure(label, 13.0, 600) + 28.0).min(a.w * 0.5)));
         let w = a.w - 46.0 - button.as_ref().map_or(0.0, |b| b.2 + 8.0);
@@ -700,7 +706,7 @@ pub fn draw(ui: &mut Ui) {
         a.cut_bottom(10.0);
     }
     if chat.is_empty() {
-        return welcome(ui, a);
+        return if st.assistant.ready { welcome(ui, a) } else { super::slash::keyless(ui, a) };
     }
     ui.out.body = Some((a, lay(st, ui.p.shared(), a.w - EDGE)));
     ui.out.end = true;
@@ -769,7 +775,7 @@ fn field(ui: &mut Ui, a: &mut Rect) {
     ui.out.edits.push((Field::Chat, whole, TEXT));
     ui.p.clip(a.inset(-2.0, -1.0));
     if text.is_empty() {
-        ui.text(tr("Ask something"), a, TEXT, 400, c.faint);
+        ui.text(if st.assistant.ready { tr("Ask something") } else { tr("Type / for a command") }, a, TEXT, 400, c.faint);
     }
     let unit = |r: (usize, usize)| units(&text, r.0)..units(&text, r.1);
     let preedit = on.then(|| t.preedit_range()).flatten();
@@ -782,9 +788,10 @@ fn field(ui: &mut Ui, a: &mut Rect) {
     for b in preedit.map(|r| ui.p.places(&p, whole, unit(r))).unwrap_or_default() {
         ui.p.fill(rect(b.x, b.bottom() - 2.0, b.w.max(2.0), 1.5), 0.75, c.accent.alpha(0.85));
     }
+    let x = if ui.p.mirrored() { w - x - 1.6 } else { x };
+    super::slash::ghost(ui, &text, rect(a.x, a.y + y - top, w, h), x, rtl(&text).unwrap_or(st.rtl) != st.rtl);
     ui.p.unclip();
     if on {
-        let x = if ui.p.mirrored() { w - x - 1.6 } else { x };
         ui.out.caret = Some(rect(a.x + x, a.y + y - top, 1.6, h));
     }
 
@@ -795,7 +802,7 @@ fn field(ui: &mut Ui, a: &mut Rect) {
         ui.p.icon(g::STOP, b, 12.0, c.on_accent);
         ui.spot(b, tr("Stop"), 15.0, Act::Chat(Do::Stop)).tip = Some(tr("Stop").into());
     } else {
-        let can = st.can_send();
+        let can = st.can_go();
         if can {
             ui.p.fill(b, 15.0, c.accent);
         } else {

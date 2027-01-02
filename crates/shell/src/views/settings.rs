@@ -22,7 +22,7 @@ const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
 
-fn page(p: Page) -> (char, &'static str) {
+pub fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
@@ -802,7 +802,6 @@ fn islands(l: &mut List) {
         let there = |i: &Island| match i {
             Island::Pill => false,
             Island::Tray => cfg.bar.has_tray(),
-            Island::Chat => st.assistant.ready,
             _ => true,
         };
         for i in cfg.bar.islands().filter(there) {
@@ -848,8 +847,6 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
-            // Without a key there is no chat.
-            Island::Chat if !st.assistant.ready => {}
             _ => {
                 let sub = hidden(cfg, i).unwrap_or_else(|| l.room(i).into());
                 l.pick(island_name(i), &sub, &places)
@@ -1474,13 +1471,7 @@ fn assistant(l: &mut List) {
     }
     // The list is not always there, and not every model is on it.
     l.field(tr("Model"), "", Field::AiModel, "");
-    if now.ready {
-        chats(l);
-    } else if st.chat.any() {
-        // They outlive the key, and nobody should need one to be rid of them.
-        l.section(tr("Chat"));
-        clear_chats(l);
-    }
+    chats(l);
     l.note(key_stays());
 }
 
@@ -1501,6 +1492,25 @@ fn chats(l: &mut List) {
         tr("Counted from when the chat was closed"),
         picks!(cfg.chat.new_after, chat.new_after; after[0].as_str() => 15, after[1].as_str() => 30, after[2].as_str() => 60, tr("Never") => 0),
     );
+    if st.assistant.ready {
+        may(l);
+    }
+    // Where Windows cannot encrypt, nothing is written down, whatever is chosen.
+    let passing = st.assistant.tail.is_some() && !st.assistant.kept || st.chat.passing && cfg.chat.keep != KeepChats::Not;
+    l.pick(
+        tr("Keep conversations"),
+        if passing { tr("Stays only until Smooth ends") } else { "" },
+        picks!(cfg.chat.keep, chat.keep; tr("Always") => KeepChats::Always, tr("1 month") => KeepChats::Month, tr("Until Smooth ends") => KeepChats::Not),
+    );
+    // They outlive the key, and nobody should need one to be rid of them.
+    if st.assistant.ready || st.chat.any() {
+        l.button(tr("Conversations"), "", tr("Clear everything"), Act::Open(What::Menu(Menu::ForgetChats)));
+    }
+}
+/// What an AI may do besides answering.
+fn may(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
     l.toggle(tr("The AI may manage my workspaces"), tr("It sees their names, folders and commands. Creating, changing and deleting always need your click"), cfg.assistant.workspaces, |c| {
         c.assistant.workspaces ^= true
     });
@@ -1511,17 +1521,6 @@ fn chats(l: &mut List) {
         tr("Each one waits for your click. What it writes is sent to the service, and Smooth cannot tell whether a command is harmless")
     };
     l.toggle(tr("The AI may propose commands"), about, cfg.assistant.commands, |c| c.assistant.commands ^= true);
-    // Where Windows cannot encrypt, nothing is written down, whatever is chosen.
-    let passing = st.assistant.tail.is_some() && !st.assistant.kept || st.chat.passing && cfg.chat.keep != KeepChats::Not;
-    l.pick(
-        tr("Keep conversations"),
-        if passing { tr("Stays only until Smooth ends") } else { "" },
-        picks!(cfg.chat.keep, chat.keep; tr("Always") => KeepChats::Always, tr("1 month") => KeepChats::Month, tr("Until Smooth ends") => KeepChats::Not),
-    );
-    clear_chats(l);
-}
-fn clear_chats(l: &mut List) {
-    l.button(tr("Conversations"), "", tr("Clear everything"), Act::Open(What::Menu(Menu::ForgetChats)));
 }
 
 fn feeds(l: &mut List) {

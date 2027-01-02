@@ -1242,7 +1242,7 @@ impl App {
                 }
             }
             Tick::Files => {
-                let q = self.st.query(Field::Search).trim().to_string();
+                let q = self.slash_wants().unwrap_or_else(|| self.st.query(Field::Search).trim().into());
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
@@ -2145,6 +2145,7 @@ impl App {
                 self.say(&name, &done.text());
             }
             Msg::Running(at, run) => self.running(at, run),
+            Msg::Port(port, held) => self.slash_port(port, held),
             Msg::Run(at, news) => self.run_news(at, news),
             Msg::Checked(w, problems) => self.checked(*w, problems),
             Msg::Given(w) => self.given(w.map(|w| *w)),
@@ -2171,6 +2172,7 @@ impl App {
                     crate::search::sort(&mut st.results);
                     self.dirty |= topic::SEARCH;
                 }
+                self.slash_files(&q, v.iter().filter(|f| !f.folder).map(Into::into).collect());
             }
             Msg::Reads(yes) => {
                 st.reads = Some(yes);

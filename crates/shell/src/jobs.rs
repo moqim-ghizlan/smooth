@@ -52,6 +52,8 @@ pub enum Msg {
     /// A program of a workspace has started, and what becomes of its steps: the numbers of the workspace, the step and the turn.
     Running((u64, u32, u32), Arc<os::runs::Run>),
     Run((u64, u32, u32), smooth_core::runs::News),
+    /// The program that listens at a port, without a name if Windows does not tell.
+    Port(u16, Option<smooth_core::stats::Process>),
     /// What would go wrong with that one.
     Checked(Box<smooth_core::workspaces::Workspace>, Vec<(u32, smooth_core::steps::Problem)>),
     /// The one from a file, if there was one in it.

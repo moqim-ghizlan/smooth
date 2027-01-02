@@ -1078,6 +1078,11 @@ impl App {
             self.after(Tick::Save, 500);
         }
     }
+    /// Word for word, whatever days and times are in it.
+    pub fn note_to_do(&mut self, text: &str) {
+        self.st.todos.push(Todo { text: text.into(), done: false, day: self.st.today() });
+        self.todos_changed();
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);

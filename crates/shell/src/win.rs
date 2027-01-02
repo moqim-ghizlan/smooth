@@ -151,6 +151,7 @@ thread_local! {
     static TEXT_CURSOR: Cell<bool> = const { Cell::new(false) };
     /// The sides of a panel under the pointer that can be pulled.
     static SIDE_CURSOR: Cell<(i8, i8)> = const { Cell::new((0, 0)) };
+    static REPEATS: Cell<bool> = const { Cell::new(false) };
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
@@ -190,6 +191,10 @@ pub fn push(e: Ev) {
             let _ = PostThreadMessageW(GetCurrentThreadId(), WM_NULL, WPARAM(0), LPARAM(0));
         }
     }
+}
+/// The last key came again because it is held down.
+pub fn repeats() -> bool {
+    REPEATS.get()
 }
 pub fn next() -> Option<Ev> {
     let e = QUEUE.with_borrow_mut(|q| q.pop_front());
@@ -311,6 +316,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_POINTERCAPTURECHANGED if finger(w) => push(Ev::Touch(me, Touch::Lost, 0, 0)),
             WM_POINTERACTIVATE => return LRESULT(PA_NOACTIVATE as isize),
             WM_KEYDOWN | WM_SYSKEYDOWN => {
+                REPEATS.set(l.0 & 1 << 30 != 0);
                 // Keys consumed by an input method arrive as VK_PROCESSKEY; do not fire shell shortcuts for them.
                 if w.0 as u16 != VK_PROCESSKEY.0 {
                     push(Ev::Key(w.0 as u16));

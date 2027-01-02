@@ -1361,10 +1361,10 @@ impl App {
             _ => None,
         }
     }
-    fn composing(&self) -> bool {
+    pub fn composing(&self) -> bool {
         self.st.field.and_then(|f| self.st.drafts.get(&f)).is_some_and(TextBox::composing)
     }
-    fn cancel_ime(&mut self) {
+    pub fn cancel_ime(&mut self) {
         let mut cleared = None;
         if let Some(f) = self.st.field {
             if let Some(t) = self.st.drafts.get_mut(&f) {

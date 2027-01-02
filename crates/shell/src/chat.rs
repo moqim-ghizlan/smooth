@@ -85,6 +85,7 @@ pub struct Shown {
     /// How far the field is scrolled.
     pub top: Cell<f32>,
     pub laid: RefCell<Laid>,
+    pub slash: crate::slash::Shown,
 }
 /// Something about what is being written, until it is changed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,6 +129,10 @@ pub enum Do {
     HaltAll,
     /// Put the picture in that file next to what is being written.
     Take(String),
+    /// What the list above the field offers under that key.
+    Pick(String),
+    /// Send what looks like a command all the same.
+    AsIs,
 }
 
 impl Shown {
@@ -160,7 +165,7 @@ impl State {
     }
     /// Whether the AI gets tools with a question.
     pub fn has_tools(&self) -> bool {
-        self.offers().any() && self.chat.plain.as_ref() != Some(&self.cfg.assistant.model)
+        self.assistant.ready && self.offers().any() && self.chat.plain.as_ref() != Some(&self.cfg.assistant.model)
     }
     /// What the switches say. What we start would have the rights of an administrator if we have them, so then there are no commands.
     pub fn offers(&self) -> Offers {
@@ -307,9 +312,7 @@ fn system(today: Date, has: Offers) -> String {
 impl App {
     /// The panel has come or gone. Asked before anything is painted, so that no way to do that is missed.
     pub fn watch_chat(&mut self) {
-        if self.panel() == Some(&PANEL) && !self.st.assistant.ready {
-            self.close(false);
-        }
+        self.watch_slash();
         let here = self.panel() == Some(&PANEL);
         if std::mem::replace(&mut self.talk.open, here) == here {
             return;
@@ -1030,12 +1033,21 @@ impl App {
     // What can be clicked.
 
     pub fn do_chat(&mut self, d: Do, at: At) {
-        // The key may have gone since this was offered. Deleting works without one.
-        if !self.st.assistant.ready && !matches!(d, Do::ForgetAll | Do::HaltAll) {
-            return;
-        }
+        // All of this works without a key, except what asks the AI: `Send`, `AsIs` and `Again` look for one.
         self.dirty |= topic::CHAT | topic::EDIT;
         match d {
+            Do::Pick(key) => self.slash_pick(&key, false, at),
+            Do::Send if self.slash_send(at) => {}
+            // Commands do without, and what was written is not lost.
+            Do::Send | Do::AsIs if !self.st.assistant.ready => {
+                if !self.st.draft(Field::Chat).trim().is_empty() || !self.st.chat.pictures.is_empty() {
+                    self.slash_keyless();
+                }
+            }
+            Do::AsIs => {
+                self.st.chat.slash.said = None;
+                self.send_chat();
+            }
             Do::New => {
                 self.st.chat.all.begin(util::now());
                 self.turn_to_chat();
@@ -1255,6 +1267,7 @@ impl App {
         }
         let at = self.keyboard();
         match k {
+            _ if self.slash_key(k, ctrl, shift) => {}
             VK_ESCAPE if self.st.chat.list => self.do_chat(Do::List, at),
             VK_N if ctrl => self.do_chat(Do::New, at),
             VK_PRIOR | VK_NEXT => {

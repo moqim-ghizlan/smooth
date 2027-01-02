@@ -243,7 +243,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Chat", g::CHAT, Act::Open(crate::chat::PANEL)),
     ];
     for (name, glyph, act) in commands {
-        if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate || name == "Chat" && !st.assistant.ready {
+        if name == "Weather" && st.weather.is_none() || name == "Hibernate" && !st.can_hibernate {
             continue;
         }
         // Nobody wants the computer to restart because of a slip in "reset".

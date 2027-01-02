@@ -1395,7 +1395,7 @@ impl State {
     /// The islands of a screen, from left to right.
     pub fn islands_on(&self, monitor: isize) -> impl Iterator<Item = Island> + '_ {
         let key = self.key(monitor);
-        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !self.cfg.hides(*i) && (*i != Island::Chat || self.assistant.ready))
+        self.cfg.bar.islands().filter(move |i| self.cfg.bar.is_on(*i, key) && !self.cfg.hides(*i))
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

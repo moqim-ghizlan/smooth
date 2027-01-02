@@ -10,6 +10,7 @@ pub mod note;
 pub mod quick;
 pub mod runs;
 pub mod settings;
+pub mod slash;
 pub mod start;
 pub mod switcher;
 pub mod update;
@@ -314,7 +315,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 pub use bar::singing;
-pub use home::{crowded_out, day, day_row};
+pub use home::{crowded_out, day_row};
+/// The scrolled part next to the other one.
+pub fn day(ui: &mut Ui, w: &What) {
+    match w {
+        What::Widget(smooth_core::config::Island::Chat) => slash::rows(ui),
+        _ => home::day(ui),
+    }
+}
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
